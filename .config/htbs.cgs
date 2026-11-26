@@ -1,0 +1,44 @@
+# The product tree of HydrologicalTwinBetaSeries (HTBS) on HT-BETA: an Operating Space of order 1.
+# Every entry is a leaf of the root. Each repository of another project is mounted private and
+# read-only ("distant"): it is pinned by `release freeze` and never committed, pushed or tagged from here.
+# Not a level file: cgitsync reads <project>-<xxx>.cgs as branch xxx only for a three-character xxx,
+# and this file has no suffix at all.
+#
+# Install, standalone, from this repository's root:
+#     pixi run -e dev cgitsync bootstrap .config/htbs.cgs HydrologicalTwinBetaSeries
+#
+# The tree, from the root:
+#   .                 HydrologicalTwinBetaSeries   HT-BETA                 the project, writable
+#   htas              HydrologicalTwinAlphaSeries  HT-BETA                 private, read-only
+#                     nested_config = "disabled": HTAS's root carries htas-beta.cgs, which "auto"
+#                     would graft (ComplexGitSync, hydrological_twin and a .memory under htas/).
+#   cawaqs            cawaqs                       4X                      private, read-only
+#   cawaqs/src/lib*   the 17 libraries             cawaqs_4X (declared there)
+#   cawaqs/src/scripts                             cawaqs_4X
+#                     nested_config = ".config/cawaqs.cgs" (owner, HtbsFirstSpecs D3): CaWaQS stays
+#                     the authority on its libraries. Its root holds no .cgs, so "auto" would mount
+#                     cawaqs alone. The libraries inherit the entry's privacy (propagate_privacy):
+#                     read-only too, on the branches cawaqs.cgs declares.
+#   .cgitsync/.memory the memory                   ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA, derived
+#                     (a bootstrap is a twin, so its memory is filed under ComplexGitSync).
+#
+# Holding private repositories makes this a DEV tree (TreeProfile): a USER tree holds none.
+# The invariant DATA and the output DATA of a twin come with its resimulation space, not here.
+
+# Minimum tool versions: `cgitsync env check` fails, and install warns, below them.
+environment = { tools = { python = "3.11", git = "2.30", pixi = "0.65" } }
+
+project = { name = "HydrologicalTwinBetaSeries", default_branch = "HT-BETA" }
+
+repos = [
+    { repository = "github:flipoyo/HydrologicalTwinBetaSeries", fallback_branch = "main" },
+
+    # the backend — read-only, on its HT-BETA line
+    { repository = "github:flipoyo/HydrologicalTwinAlphaSeries", relative_path = "htas", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = "disabled" },
+
+    # the forward model — read-only, on 4X, with the libraries its own .cgs declares
+    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "4X", fallback_branch = "4X", private = true, nested_config = ".config/cawaqs.cgs" },
+
+    # the memory — private, writable, on ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA (derived)
+    { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
+]

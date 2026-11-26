@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# The repositories cgitsync mounts in this tree: each one is its own Git repository.
+.cgitsync/
+HydrologicalTwinBetaSeries.lgr
+htas
+cawaqs
+ComplexGitSync
+.omniscience
+.agent/.distant/dev-sync
+.agent/.distant/documentation
+.agent/.distant/ticket
+.agent/.local/.claude
+.agent/.local/.dev
+.agent/.local/.localSpec
+
+# Editors and OS
+.vscode/
+.DS_Store

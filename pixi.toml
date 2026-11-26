@@ -1,0 +1,38 @@
+[workspace]
+name = "HydrologicalTwinBetaSeries"
+version = "0.1.0"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+# The SemVer above is HTBS's one version: pixi.toml is the reference, pyproject.toml carries the
+# build. Each mounted repository (htas, cawaqs) keeps its own pixi.toml: run it with
+# `pixi run -m <path> <task>`, never from here.
+#
+# Layers:
+#   default  HTBS itself: its package, its tests and lint.
+#   dev      a standalone cgitsync from ComplexGitSync HT-BETA, pinned by pixi.lock, which
+#            recomposes the Operating Spaces of .config/: pixi run cgitsync <command>.
+
+[tasks]
+test = "pytest"
+lint = "ruff check src tests"
+
+[dependencies]
+python = "3.11.*"
+pytest = ">=8,<9"
+ruff = ">=0.12,<1"
+
+[pypi-dependencies]
+HydrologicalTwinBetaSeries = { path = ".", editable = true }
+
+[feature.dev.dependencies]
+git = "*"
+
+[feature.dev.pypi-dependencies]
+complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch = "HT-BETA" }
+
+[feature.dev.tasks]
+cgitsync = "cgitsync"
+
+[environments]
+dev = ["dev"]
