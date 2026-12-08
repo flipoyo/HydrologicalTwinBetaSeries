@@ -37,7 +37,7 @@ repos = [
     { repository = "github:flipoyo/HydrologicalTwinAlphaSeries", relative_path = "htas", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = "disabled" },
 
     # the forward model — read-only, on 4X, with the libraries its own .cgs declares
-    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "4X", fallback_branch = "4X", private = true, nested_config = ".config/cawaqs.cgs" },
+    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", fallback_branch = "HT-BETA", private = true, nested_config = ".config/cawaqs.cgs" },
 
     # the memory — private, writable, on ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA (derived)
     { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
