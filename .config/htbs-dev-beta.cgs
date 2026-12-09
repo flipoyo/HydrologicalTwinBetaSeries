@@ -3,15 +3,12 @@
 # Not a level file: cgitsync reads <project>-<xxx>.cgs as branch xxx only for a three-character
 # xxx, and "beta" has four (tree/named_cgs.py).
 #
-# Install, in this order, from this repository's root (HT-BETA exists in the HTBS root, so
-# `branch create` only creates the private branches):
+# Install, from this repository's root, with cgitsync >= 9.6.0 (pixi.lock pins it):
+#     pixi install -e dev
 #     pixi run -e dev cgitsync bootstrap .config/htbs-dev-beta.cgs HydrologicalTwinBetaSeries
-#     cgitsync branch create HT-BETA --private   # <Project>_HT-BETA in every private/local mount
-#     cgitsync checkout HT-BETA                  # moves those mounts off their fallback seed
-#     cgitsync self-history adopt                # empty twin .self-history, on the memory's branch
-#     cgitsync push --private                    # publishes the new private branches
-# The bootstrap warns that each private/local mount was cloned on its fallback: expected,
-# and nothing may be committed there before the checkout.
+#     cgitsync self-history adopt                # once per twin: empty .self-history on the memory's branch
+# Every private/local branch below exists on its remote (2026-12-09), so the bootstrap clones
+# each mount on it directly: no `branch create`, `checkout` or `push` is needed.
 #
 # Private/local (private, writable): the branch is never typed. cgitsync derives it from the
 # tree (git_branch.private_local_branch), so HTBS's tickets never meet HTAS's or CaWaQS's:
@@ -19,10 +16,11 @@
 #   .omniscience       the ledger                  HydrologicalTwinBetaSeries_HT-BETA
 #   .cgitsync/.memory  the memory                  ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA
 #                      (a bootstrap is a twin, so its memory is filed under ComplexGitSync)
-# fallback_branch is only the seed `branch create` starts from:
-#   .dev, .localSpec, .claude  ComplexGitSync_HT-BETA, ComplexGitSync's agentic content on the
-#                              line HTBS uses (owner, HtbsFirstSpecs D8). Adapt it on the HTBS
-#                              branch right after the checkout (CLAUDE.md, AGENT.md, DevTickets).
+# fallback_branch is only the seed a new HTBS branch starts from, when its own does not exist yet:
+#   .dev, .localSpec, .claude  HydrologicalTwinBetaSeries_HT-BETA, HTBS's own agentic content.
+#                              Never another project's branch: a seed brings its tickets and its
+#                              history with it. The first one (ComplexGitSync_HT-BETA, D8) did, and
+#                              HTBS's branches were rebuilt without history on 2026-12-09.
 #   .omniscience, .memory      main
 # .self-history is not declared: `self-history adopt` gives the twin a fresh history.
 #
@@ -43,7 +41,7 @@ repos = [
     # the product — the same tree as htbs.cgs
     { repository = "github:flipoyo/HydrologicalTwinBetaSeries", fallback_branch = "main" },
     { repository = "github:flipoyo/HydrologicalTwinAlphaSeries", relative_path = "htas", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = "disabled" },
-    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", fallback_branch = "main", private = true, nested_config = ".config/cawaqs.cgs" },
+    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = ".config/cawaqs.cgs" },
 
     # the tool — read-only, on HT-BETA
     { repository = "github:flipoyo/ComplexGitSync", default_branch = "HT-BETA", fallback_branch = "HT-BETA", nested_config = "disabled", private = true },
@@ -56,8 +54,8 @@ repos = [
     { repository = "github:flipoyo/DevSpec", relative_path = ".agent/.distant/dev-sync", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
     { repository = "github:flipoyo/DocSpec", relative_path = ".agent/.distant/documentation", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
 
-    # .local — this project's own, writable, seeded from ComplexGitSync's HT-BETA agentic branch
-    { repository = "github:flipoyo/.dev", relative_path = ".agent/.local/.dev", fallback_branch = "ComplexGitSync_HT-BETA", private = true, writable = true },
-    { repository = "github:flipoyo/.localSpec", relative_path = ".agent/.local/.localSpec", fallback_branch = "ComplexGitSync_HT-BETA", private = true, writable = true },
-    { repository = "github:flipoyo/.claude", relative_path = ".agent/.local/.claude", fallback_branch = "ComplexGitSync_HT-BETA", private = true, writable = true },
+    # .local — this project's own, writable, seeded from HTBS's own HT-BETA agentic branch
+    { repository = "github:flipoyo/.dev", relative_path = ".agent/.local/.dev", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
+    { repository = "github:flipoyo/.localSpec", relative_path = ".agent/.local/.localSpec", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
+    { repository = "github:flipoyo/.claude", relative_path = ".agent/.local/.claude", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
 ]
