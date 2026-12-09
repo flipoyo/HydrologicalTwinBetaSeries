@@ -198,8 +198,8 @@ packages:
   timestamp: 1795002064932
 - pypi: ./
   name: hydrologicaltwinbetaseries
-  version: 0.1.0
-  sha256: 52b418f0223376aef7f19e816eb7b608e87473f35f581146690edd17dde2397f
+  version: 0.1.1
+  sha256: d1aad96a088a4bd856403dc83d728194cd25043f673abef531ffdfa7f38553ce
   requires_dist:
   - pytest>=8,<9 ; extra == 'dev'
   - ruff>=0.12,<1 ; extra == 'dev'

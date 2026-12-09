@@ -28,3 +28,4 @@ ComplexGitSync
 # Editors and OS
 .vscode/
 .DS_Store
+.cgitsync/.memory

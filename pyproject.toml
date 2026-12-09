@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "HydrologicalTwinBetaSeries"
-version = "0.1.0"
+version = "0.1.1"
 description = "HydrologicalTwin's Beta series: Operating Spaces that couple HydrologicalTwinAlphaSeries, a forward-model pipeline and invariant data."
 readme = "README.md"
 requires-python = ">=3.11"
