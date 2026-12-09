@@ -43,7 +43,7 @@ repos = [
     # the product — the same tree as htbs.cgs
     { repository = "github:flipoyo/HydrologicalTwinBetaSeries", fallback_branch = "main" },
     { repository = "github:flipoyo/HydrologicalTwinAlphaSeries", relative_path = "htas", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = "disabled" },
-    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "4X", fallback_branch = "4X", private = true, nested_config = ".config/cawaqs.cgs" },
+    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = ".config/cawaqs.cgs" },
 
     # the tool — read-only, on HT-BETA
     { repository = "github:flipoyo/ComplexGitSync", default_branch = "HT-BETA", fallback_branch = "HT-BETA", nested_config = "disabled", private = true },
