@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.2.0
+# HydrologicalTwinBetaSeries v0.3.0
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -31,8 +31,8 @@ Each Operating Space is described by one flat `.cgs` file in
 
 | File | What it installs |
 |---|---|
-| [htbs.cgs](.config/htbs.cgs) | HTBS, with HTAS (HT-BETA) and CaWaQS (4X, with its libraries), both read-only |
-| [htbs-dev-beta.cgs](.config/htbs-dev-beta.cgs) | The same, plus the development and agentic repositories |
+| [htbs.cgs](.config/htbs.cgs) | HTBS, with CaWaQS (tag `cawaqs-4.4.3`, with its libraries), read-only. HTAS and `cgitsync` are not mounted: Pixi installs them, pinned in `pixi.toml` |
+| [htbs-dev-beta.cgs](.config/htbs-dev-beta.cgs) | The same, plus the memory and the development and agentic repositories |
 
 ## Installation
 

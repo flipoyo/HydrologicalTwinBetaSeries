@@ -9,11 +9,10 @@
 #
 # The tree, from the root:
 #   .                 HydrologicalTwinBetaSeries   HT-BETA                 the project, writable
-#   htas              HydrologicalTwinAlphaSeries  HT-BETA                 private, read-only
-#                     nested_config = "disabled": HTAS's root carries htas-beta.cgs, which "auto"
-#                     would graft (ComplexGitSync, hydrological_twin and a .memory under htas/).
-#   cawaqs            cawaqs                       HT-BETA                 private, read-only
-#   cawaqs/src/lib*   the 17 libraries             cawaqs_HT-BETA (declared there)
+#   cawaqs            cawaqs                       tag cawaqs-4.4.3        private, read-only
+#                     a tag pin is fixed and detached; its release root is checked at install.
+#                     HTAS is a pixi package (pixi.toml, rev), ComplexGitSync a pixi dev tool (tag).
+#   cawaqs/src/lib*   the 17 libraries             the commits of the release root
 #   cawaqs/src/scripts                             cawaqs_HT-BETA
 #                     nested_config = ".config/cawaqs.cgs" (owner, HtbsFirstSpecs D3): CaWaQS stays
 #                     the authority on its libraries. Its root holds no .cgs, so "auto" would mount
@@ -33,11 +32,8 @@ project = { name = "HydrologicalTwinBetaSeries", default_branch = "HT-BETA" }
 repos = [
     { repository = "github:flipoyo/HydrologicalTwinBetaSeries", fallback_branch = "main" },
 
-    # the backend — read-only, on its HT-BETA line
-    { repository = "github:flipoyo/HydrologicalTwinAlphaSeries", relative_path = "htas", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = "disabled" },
-
-    # the forward model — read-only, on HT-BETA, with the libraries its own .cgs declares
-    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", default_branch = "HT-BETA", fallback_branch = "HT-BETA", private = true, nested_config = ".config/cawaqs.cgs" },
+    # the forward model — read-only, pinned by its release tag, with the libraries its own .cgs declares
+    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", tag = "cawaqs-4.4.3", private = true, nested_config = ".config/cawaqs.cgs" },
 
     # the memory — private, writable, on ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA (derived)
     { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },

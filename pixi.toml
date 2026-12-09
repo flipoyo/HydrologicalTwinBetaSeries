@@ -1,16 +1,16 @@
 [workspace]
 name = "HydrologicalTwinBetaSeries"
-version = "0.2.0"
+version = "0.3.0"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 # The SemVer above is HTBS's one version: pixi.toml is the reference, pyproject.toml carries the
-# build. Each mounted repository (htas, cawaqs) keeps its own pixi.toml: run it with
+# build. The mounted cawaqs keeps its own pixi.toml: run it with
 # `pixi run -m <path> <task>`, never from here.
 #
 # Layers:
-#   default  HTBS itself: its package, its tests and lint.
-#   dev      a standalone cgitsync from ComplexGitSync HT-BETA, pinned by pixi.lock, which
+#   default  HTBS itself and HTAS (rev 705888a, 1.2.5): its package, its tests and lint.
+#   dev      a standalone cgitsync, tag ComplexGitSync-9.6.0, pinned by pixi.lock, which
 #            recomposes the Operating Spaces of .config/: pixi run cgitsync <command>.
 
 [tasks]
@@ -25,12 +25,13 @@ ruff = ">=0.12,<1"
 
 [pypi-dependencies]
 HydrologicalTwinBetaSeries = { path = ".", editable = true }
+HydrologicalTwinAlphaSeries = { git = "https://github.com/flipoyo/HydrologicalTwinAlphaSeries.git", rev = "705888aa39560afe12b741810938e7ea83887284" }
 
 [feature.dev.dependencies]
 git = "*"
 
 [feature.dev.pypi-dependencies]
-complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch = "HT-BETA" }
+complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", tag = "ComplexGitSync-9.6.0" }
 
 [feature.dev.tasks]
 cgitsync = "cgitsync"
