@@ -79,12 +79,12 @@ class Prompter:
 
 
 def known_gates(secrets_dir: Path | str | None = None) -> tuple[str, ...]:
-    """The ssh aliases of the GATEs adminSys-secrets names, or ``()`` when there is no clone to look in.
+    """The names of the GATEs adminSys-secrets holds, in capitals, or ``()`` when there is no clone to look in.
 
     adminSys-secrets holds one file ``hosts/NAME.toml`` per GATE. git-crypt hides the contents, not
     the names, so htbs lists the file names of the clone in ``secrets_dir`` (default: the folder
     ``$ADMINSYS_SECRETS``) and **opens no file**: no address, no login is ever read. A name is kept
-    when it is an upper case host name; its alias is its lower case (``MOLO1`` gives ``molo1``).
+    when it is an upper case host name (``MOLO1``); its ssh alias is its lower case (``molo1``).
     """
     base = secrets_dir if secrets_dir is not None else os.environ.get(SECRETS_DIR_VAR)
     if not base:
@@ -93,7 +93,7 @@ def known_gates(secrets_dir: Path | str | None = None) -> tuple[str, ...]:
         files = sorted((Path(base) / "hosts").glob("*.toml"))
     except OSError:
         return ()
-    return tuple(f.stem.lower() for f in files if _GATE_FILE.fullmatch(f.stem))
+    return tuple(f.stem for f in files if _GATE_FILE.fullmatch(f.stem))
 
 
 def create_ukey(email: str, gate: str, host: str, main: Callable[[list[str]], int] | None = None) -> int:

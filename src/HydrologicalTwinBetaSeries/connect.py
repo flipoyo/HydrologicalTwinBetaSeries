@@ -52,6 +52,7 @@ __all__ = [
     "EXIT_TRANSFER",
     "EXIT_USAGE",
     "GATE_ALIAS_PATTERN",
+    "PRIVATE_TWIN",
     "ROLES",
     "ROLE_TASK",
     "GateSession",
@@ -127,6 +128,15 @@ _I2_ORDER: Final = (
 )
 
 _REASONS: Final = ("unknown-key", "refused", "timeout", "unreachable")
+PRIVATE_TWIN: Final = "Private twin only, you must present a ukey.\n"
+_UKEY_CREATE: Final = "ukey: none on this machine, so ukey create:\n"
+_UKEY_PASSWD: Final = "ukey: present, so ukey passwd: genkey asks your master password.\n"
+_PRIVATE_CLONE: Final = re.compile(
+    r"terminal prompts disabled|could not read (Username|Password)|Authentication failed"
+    r"|Repository not found|HTTP Basic: Access denied|403|401"
+)
+"""What git says on stderr when the repository asks for a password: the twin is private."""
+
 _CLONE_BASES: Final = {"github": "https://github.com/", "gitlab": "https://gitlab.com/"}
 
 ROLES: Final = ("usrx", "devx")
@@ -593,12 +603,23 @@ class TwConnect:
                 return self._stop(asked, "the UniversalKey could not be made")
             kyc, gate, email = asked
         if not kyc.has_ukey:
-            return self._transfer(twin, record, "no UniversalKey on this machine", home)
+            code = self._transfer(twin, record, "no UniversalKey on this machine", home)
+            if code is not None:
+                return code
+            # a private twin and no ukey: ukey create (the command is printed, exit 3)
+            self._print(_UKEY_CREATE)
+            self._print(RegistrationRequest(twin, gate or record.gate_alias, self._host(), email).render())
+            return self._stop(EXIT_REGISTER, "private twin, no UniversalKey: ukey create")
         if gate is None and kyc.has_crypt:
             gate = record.gate_alias
             _log.info("GATE: the default of the pipeline record, %s (adminSys-secrets key found)", record.gate)
         if gate is None:
-            return self._transfer(twin, record, "no adminSys-secrets key and no --gate", home)
+            code = self._transfer(twin, record, "no adminSys-secrets key and no --gate", home)
+            if code is not None:
+                return code
+            # a private twin and a ukey: ukey passwd, the master password typed into genkey
+            self._print(_UKEY_PASSWD)
+            gate = record.gate_alias
         _log.info("GATE: %s", gate)
 
         # 6. whois(X): the public lines, the master password typed into genkey
@@ -768,7 +789,7 @@ class TwConnect:
             raise ValueError(
                 f"GATE {gate!r} from {source} is not a bare ssh alias ({GATE_ALIAS_PATTERN.pattern})"
             )
-        return gate
+        return gate.lower()
 
     def _ask_missing(
         self, kyc: Whois, gate: str | None, email: str | None, record: PipelineRecord
@@ -782,7 +803,7 @@ class TwConnect:
         prompter = self.prompter
         assert prompter is not None
         if gate is None and not kyc.has_crypt:
-            gate = prompter.choose("GATE", self.gates(), record.gate_alias)
+            gate = prompter.choose("GATE", self.gates(), record.gate).lower()
             if not GATE_ALIAS_PATTERN.fullmatch(gate):
                 _log.error("GATE %r is not a bare ssh alias", gate)
                 return EXIT_USAGE
@@ -803,10 +824,12 @@ class TwConnect:
             email = prompter.text("E-mail of your UniversalKey") or None
         return kyc, gate, email
 
-    def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str, home: Path) -> int:
+    def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str, home: Path) -> int | None:
         """Clone the public repository of ``twin`` over https into ``$HOME/.cgs/PREFIX-NAME``, print
         where, and return :data:`EXIT_TRANSFER`; :data:`EXIT_USAGE` when the clone fails, or the
-        folder is already there (nothing is overwritten)."""
+        folder is already there (nothing is overwritten). ``None`` when the repository is private,
+        that is when git asks a password (it is never allowed to ask on the terminal): htbs has
+        printed :data:`PRIVATE_TWIN`, and the caller goes on to the ukey."""
         repository = record.transfer_repository(twin.name)
         url = _clone_url(repository)
         target = home / ".cgs" / f"{record.prefix}-{twin.name}"
@@ -818,12 +841,16 @@ class TwConnect:
             return self._stop(EXIT_TRANSFER, f"{reason}: {target} is already there, nothing cloned")
         try:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            done = self.runner(["git", "clone", url, str(target)], CLONE_TIMEOUT)
+            done = self.runner(["env", "GIT_TERMINAL_PROMPT=0", "git", "clone", url, str(target)], CLONE_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as exc:
             done = None
             detail = f"{type(exc).__name__}: {exc}"
         else:
             detail = (done.stderr or "").strip() or f"exit {done.returncode}"
+        if done is not None and done.returncode != 0 and _PRIVATE_CLONE.search(done.stderr or ""):
+            self._print(PRIVATE_TWIN)
+            _log.info("%s is private: git asked for a password", repository)
+            return None
         if done is None or done.returncode != 0:
             self._print(_render_transfer(twin, repository, reason, None))
             return self._stop(EXIT_USAGE, f"git clone of {repository} failed: {detail}")

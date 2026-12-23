@@ -61,8 +61,8 @@ Space. Run the next command from this folder.
 pixi run htbs tw-connect synthcase
 ```
 
-On a terminal, htbs asks what it needs: the GATE (`MOLO1` by default,
-press Enter), your e-mail, and, if you have no key yet, whether to make
+On a terminal, htbs asks what it needs: the GATE (`GATE [MOLO1]`, press
+Enter), your e-mail, and, if you have no key yet, whether to make
 one. Answer `Y` and you are asked, once, to choose a master password. You
 never type a command for the key: htbs does it.
 
@@ -83,7 +83,19 @@ twin: gitlab:htas1/ht-synthcase
 cloned into: /home/you/.cgs/ht-synthcase
 ```
 
-It never overwrites a folder that is already there. To be served by the
+It never overwrites a folder that is already there.
+
+If the twin's repository is **private**, git would ask a password. htbs
+never lets it, and answers instead:
+
+```text
+Private twin only, you must present a ukey.
+```
+
+With no ukey, htbs prints the `genkey create` command that makes one (exit
+3): run step 2 again on a terminal, answer `Y`, and genkey asks you to choose a
+master password. With a ukey, htbs goes on with `MOLO1` and genkey asks your
+master password. To be served by the
 GATE instead, run step 2 again and answer `Y` to the key.
 
 ### 3b. The GATE does not know your key yet (exit 3)

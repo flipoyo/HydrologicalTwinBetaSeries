@@ -231,7 +231,17 @@ twin: gitlab:htas1/ht-synthcase
 cloned into: /home/you/.cgs/ht-synthcase
 ```
 
-A folder already there is never overwritten. When the clone fails (exit 2),
+A folder already there is never overwritten. git is never allowed to ask a
+password on the terminal (`GIT_TERMINAL_PROMPT=0`): a repository that asks one
+is **private**. htbs then answers `Private twin only, you must present a ukey.`
+and follows the navigation tree of the ukey:
+
+| Your ukey | htbs does |
+|---|---|
+| none (`genkey where` lists no UniversalKey) | `ukey create`: prints the `genkey create --universal ...` command, exit 3 |
+| present | `ukey passwd`: goes on with the default GATE, and genkey asks your master password |
+
+When the clone fails for another reason (exit 2),
 the last line reads `get it: git clone https://gitlab.com/htas1/ht-synthcase.git`.
 
 With a UniversalKey, no adminSys-secrets key and no GATE given, the first

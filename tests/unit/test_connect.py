@@ -35,6 +35,7 @@ from HydrologicalTwinBetaSeries.connect import (
     EXIT_TRANSFER,
     EXIT_USAGE,
     GATE_ALIAS_PATTERN,
+    PRIVATE_TWIN,
     SSH_TIMEOUT,
     Answer,
     AnswerError,
@@ -154,10 +155,11 @@ def completed(argv, returncode=0, stdout="", stderr=""):
 class FakeRunner:
     """A Runner faking genkey and ssh; it records (argv, timeout) and refuses any other program."""
 
-    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None, bootstrap=0, clone=0):
+    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None, bootstrap=0, clone=0, clone_error="fatal: no route"):
         self.home = None  # set by tw_connect: the HOME in which git and cgitsync make their folders
         self.bootstrap = bootstrap
         self.clone = clone
+        self.clone_error = clone_error
         self.where = where
         self.listed = listed
         self.ssh = ssh
@@ -175,11 +177,11 @@ class FakeRunner:
             if isinstance(self.ssh, BaseException):
                 raise self.ssh
             return self.ssh
-        if argv[:2] == ["git", "clone"]:
-            assert argv[2] == CLONE_URL and argv[3] == str(self.home / ".cgs" / "ht-synthcase")
+        if argv[:4] == ["env", "GIT_TERMINAL_PROMPT=0", "git", "clone"]:
+            assert argv[4] == CLONE_URL and argv[5] == str(self.home / ".cgs" / "ht-synthcase")
             if self.clone == 0:
-                Path(argv[3]).mkdir(parents=True)
-            return completed(argv, self.clone, "", "" if self.clone == 0 else "fatal: no route")
+                Path(argv[5]).mkdir(parents=True)
+            return completed(argv, self.clone, "", "" if self.clone == 0 else self.clone_error)
         if argv[:2] == ["cgitsync", "bootstrap"]:
             if self.bootstrap == 0:
                 self.made = len(list((self.home / ".cgs").glob("ht-synthcase-2*"))) + 1
@@ -292,7 +294,7 @@ def assert_nothing_written(home):
 def test_public_names_are_the_frozen_ones():
     assert connect.__all__ == [
         "Answer", "AnswerError", "CONNECT_TIMEOUT", "EXIT_GATE", "EXIT_REGISTER", "EXIT_SERVED",
-        "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "ROLES", "ROLE_TASK", "GateSession", "Refused",
+        "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "PRIVATE_TWIN", "ROLES", "ROLE_TASK", "GateSession", "Refused",
         "RegistrationRequest", "SSH_TIMEOUT", "TwConnect", "check_pixi", "check_state", "config_name",
     ]
     assert (EXIT_SERVED, EXIT_USAGE, EXIT_REGISTER, EXIT_TRANSFER, EXIT_GATE) == (0, 2, 3, 4, 5)
@@ -340,7 +342,7 @@ def test_no_ukey_transfers_and_exits_4_with_no_password_and_no_ssh(home, gate):
     runner, out = FakeRunner(where=WHERE_NONE, ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=gate, email=None).run() == EXIT_TRANSFER
     assert out.getvalue() == transfer_text(home)
-    assert [c[0][:2] for c in runner.calls] == [["genkey", "where"], ["git", "clone"]]
+    assert [c[0][0] for c in runner.calls] == ["genkey", "env"]
     assert_nothing_written(home)
 
 
@@ -348,7 +350,7 @@ def test_a_ukey_with_no_secrets_key_and_no_gate_transfers_and_exits_4(home):
     runner, out = FakeRunner(ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
     assert out.getvalue() == transfer_text(home, "no adminSys-secrets key and no --gate")
-    assert [c[0][:2] for c in runner.calls] == [["genkey", "where"], ["git", "clone"]]
+    assert [c[0][0] for c in runner.calls] == ["genkey", "env"]
     assert_nothing_written(home)
 
 
@@ -966,7 +968,7 @@ def test_interactive_asks_the_gate_and_the_email_then_serves(home):
     runner = FakeRunner(ssh=served())
     run, out, asked = ask_connect(home, runner, ["", EMAIL], gates=("htb1", "molo1"))
     assert run.run() == EXIT_SERVED
-    assert asked == ["GATE [molo1]: ", "E-mail of your UniversalKey: "]
+    assert asked == ["GATE [MOLO1]: ", "E-mail of your UniversalKey: "]
     assert runner.calls[1][0] == ["genkey", "list", "--public", "--email", EMAIL]
     assert ssh_call(runner)[0] == SSH_ARGV
 
@@ -1009,7 +1011,7 @@ def test_interactive_refuses_a_gate_that_is_not_a_bare_alias(home):
 def test_the_clone_has_its_timeout_and_lands_in_dot_cgs(home):
     runner, out = FakeRunner(where=WHERE_NONE), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
-    assert runner.calls[1] == (["git", "clone", CLONE_URL, str(home / ".cgs" / "ht-synthcase")], CLONE_TIMEOUT)
+    assert runner.calls[1] == (["env", "GIT_TERMINAL_PROMPT=0", "git", "clone", CLONE_URL, str(home / ".cgs" / "ht-synthcase")], CLONE_TIMEOUT)
     assert (home / ".cgs" / "ht-synthcase").is_dir()
 
 
@@ -1142,3 +1144,40 @@ def test_a_pixi_toml_already_there_is_kept_or_refused_never_overwritten(home):
     finally:
         FakeRunner.__call__ = original
     assert (home / ".cgs" / "ht-synthcase-20261223101601" / "pixi.toml").read_text() == "[tasks]\nother = 'x'\n"
+
+
+# -- a private twin: git asks a password, htbs asks for a ukey (ukey create, or ukey passwd) -------------
+
+PRIVATE_ERROR = "fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled"
+
+
+def test_a_private_twin_with_no_ukey_says_so_and_prints_ukey_create(home):
+    runner, out = FakeRunner(where=WHERE_NONE, clone=128, clone_error=PRIVATE_ERROR), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None, email=None).run() == EXIT_REGISTER
+    text = out.getvalue()
+    assert text.startswith(PRIVATE_TWIN)
+    assert "ukey: none on this machine, so ukey create:" in text
+    assert text.splitlines()[-1].startswith("genkey create --universal --email EMAIL --server molo1")
+    assert [c[0][0] for c in runner.calls] == ["genkey", "env"]
+
+
+def test_a_private_twin_with_a_ukey_goes_on_to_ukey_passwd_and_the_default_gate(home):
+    runner, out = FakeRunner(clone=128, clone_error=PRIVATE_ERROR, ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
+    text = out.getvalue()
+    assert text.startswith(PRIVATE_TWIN)
+    assert "ukey passwd: genkey asks your master password." in text
+    assert [c[0][0] for c in runner.calls] == ["genkey", "env", "genkey", "ssh", "cgitsync"]
+    assert ssh_call(runner)[0] == SSH_ARGV
+
+
+def test_the_clone_never_asks_a_password_on_the_terminal(home):
+    runner = FakeRunner(where=WHERE_NONE)
+    tw_connect(home, runner, io.StringIO(), gate=None).run()
+    assert runner.calls[1][0][:2] == ["env", "GIT_TERMINAL_PROMPT=0"]
+
+
+def test_the_gate_is_given_in_capitals_and_used_as_its_lower_case_alias(home):
+    runner = FakeRunner(ssh=served())
+    assert tw_connect(home, runner, io.StringIO(), gate="MOLO1").run() == EXIT_SERVED
+    assert ssh_call(runner)[0] == SSH_ARGV

@@ -42,8 +42,8 @@ def test_yes_follows_the_default_and_asks_again_on_a_bad_answer():
 def test_choose_lists_the_options_on_the_output():
     out = io.StringIO()
     p = Prompter(lambda q: "", out)
-    assert p.choose("GATE", ("htb1", "molo1"), "molo1") == "molo1"
-    assert out.getvalue() == "GATE: htb1, molo1\n"
+    assert p.choose("GATE", ("HTB1", "MOLO1"), "MOLO1") == "MOLO1"
+    assert out.getvalue() == "GATE: HTB1, MOLO1\n"
 
 
 def test_is_interactive_needs_two_terminals():
@@ -64,14 +64,14 @@ def test_known_gates_lists_the_file_names_and_opens_no_file(tmp_path):
     for name in ("MOLO1.toml", "HTB1.toml", "notes.toml", "README.md"):
         (tmp_path / "hosts" / name).write_bytes(b"\x00GITCRYPT")
     (tmp_path / "hosts" / "MOLO1.toml").chmod(0)  # unreadable: the names are enough
-    assert known_gates(tmp_path) == ("htb1", "molo1")
+    assert known_gates(tmp_path) == ("HTB1", "MOLO1")
 
 
 def test_known_gates_reads_the_environment_variable(tmp_path, monkeypatch):
     (tmp_path / "hosts").mkdir()
     (tmp_path / "hosts" / "MOLO1.toml").write_bytes(b"")
     monkeypatch.setenv(interactive.SECRETS_DIR_VAR, str(tmp_path))
-    assert known_gates() == ("molo1",)
+    assert known_gates() == ("MOLO1",)
 
 
 def test_known_gates_is_empty_with_no_clone(tmp_path, monkeypatch):
