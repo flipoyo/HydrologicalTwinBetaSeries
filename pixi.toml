@@ -1,6 +1,6 @@
 [workspace]
 name = "HydrologicalTwinBetaSeries"
-version = "0.5.1"
+version = "0.6.0"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
@@ -12,7 +12,7 @@ platforms = ["linux-64"]
 #            and lint; HTAS (rev 705888a, 1.2.5); the tools the local client needs, pinned by branch
 #            HT-BETA (TwConnect D5, pixi.lock records the commit; a tag is made only for a release,
 #            with cgitsync): cgitsync (ComplexGitSync), which recomposes the Operating Spaces of
-#            .config/ and checks a received STATE, and genkey (sshKeyGen), which says who X is.
+#            .config/ and checks a received STATE, and genkey (sshKeyGen), which says who X is: no task, htbs alone runs it (tw-connect).
 #   dev      the back end's tool: asys (adminSys, private, over ssh), on branch HT-BETA.
 
 [tasks]
@@ -21,7 +21,6 @@ lint = "ruff check src tests"
 agentic = "python .agent/.local/.dev/scripts/agentic.py"
 htbs = "htbs"
 cgitsync = "cgitsync"
-genkey = "genkey"
 
 [dependencies]
 python = "3.11.*"

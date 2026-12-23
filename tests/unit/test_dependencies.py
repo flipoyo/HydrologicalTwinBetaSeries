@@ -50,7 +50,8 @@ def test_every_git_dependency_is_htas_by_rev_or_a_tool_by_branch():
 def test_the_local_client_tools_are_default_and_asys_is_dev():
     pixi = _pixi()
     assert DEFAULT_TOOLS <= pixi["pypi-dependencies"].keys()
-    assert {"htbs", "cgitsync", "genkey"} <= pixi["tasks"].keys()
+    assert {"htbs", "cgitsync"} <= pixi["tasks"].keys()
+    assert "genkey" not in pixi["tasks"]
     dev = pixi["feature"]["dev"]
     assert dev["pypi-dependencies"].keys() == DEV_TOOLS
     assert dev["tasks"] == {"asys": "asys"}

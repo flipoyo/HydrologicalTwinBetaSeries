@@ -99,8 +99,9 @@ the help; `htbs` alone prints the help and exits 2.
    password. Its `ukey` rows are UniversalKeys, its `crypt` rows
    (`<uid>.crypt.ukey`) the key to adminSys-secrets, the repository that
    knows the GATEs.
-   - No UniversalKey: no GATE is asked. htbs prints the transfer (§6) and
-     exits 4.
+   - No UniversalKey: no GATE is asked. htbs clones the twin's public
+     repository over https into `$HOME/.cgs/PREFIX-NAME` (never over an
+     existing folder), prints the transfer (§6) and exits 4.
    - No GATE given: with a `crypt` key, htbs asks the record's GATE,
      `molo1`; without one, it prints the transfer and exits 4.
 6. **Who X is.** Run `genkey list --public --email EMAIL`: X types the
@@ -111,16 +112,26 @@ the help; `htbs` alone prints the help and exits 2.
    request I1 (§6) and exits 3.
 8. **Check the answer** I2 (§7), then the Merkle root of its STATE (§8).
    Any failure exits 5 and writes nothing of the answer.
-9. **Write the answer**, all or nothing, and print the summary (§8).
+9. **Write the answer**, all or nothing, and print the summary (§8). Besides
+   `name.cgs`, the same text goes to `.config/NAME.cgs` (a USRX) or
+   `.config/NAME-dev-SUFFIX.cgs` (a DEVX; `SUFFIX` is the last part of the
+   record's `default_branch` in lower case, `beta` for `HT-BETA`). A DEVX's
+   branch is the record's `default_branch`.
+10. **The Operating Space.** Run `cgitsync bootstrap .config/FILE PREFIX-NAME`,
+   which makes a fresh `$HOME/.cgs/PREFIX-NAME-<timestamp>/`, place the
+   GATE's `pixi.toml` at its root (§7), and print its path and
+   `cd PATH && pixi run htas` (`htas-dev` for a DEVX, who also gets `choose a state:
+   cgitsync release load RELEASE`: a DEVX picks the state, a `.gts`, to load). A failure prints the command to run by hand and
+   exits 2; the local space stays written.
 
 ## 4. Exit codes
 
 | Code | Means | Cases |
 |---|---|---|
 | 0 | served | the answer is written; or `--dry-run` printed its script |
-| 2 | a problem on X | a bad NAME or option; the pipeline record cannot be read; no GATE alias, or one that is not a bare alias; several local spaces, a local space not 0700, an `env.toml` that is not TOML; genkey missing, failing or timing out (`genkey where`: 30 s); a UniversalKey and no `--email`; a STATE already in the local space with other bytes; a failed write |
+| 2 | a problem on X | a failed `git clone` or `cgitsync bootstrap` (the command to run by hand is printed);  a bad NAME or option; the pipeline record cannot be read; no GATE alias, or one that is not a bare alias; several local spaces, a local space not 0700, an `env.toml` that is not TOML; genkey missing, failing or timing out (`genkey where`: 30 s); a UniversalKey and no `--email`; a STATE already in the local space with other bytes; a failed write |
 | 3 | registration needed | a UniversalKey with no key: the genkey command is printed. A key the GATE does not know (ssh exits 255 with `Permission denied`): the request I1 is printed |
-| 4 | transferred | no GATE for X: no UniversalKey, or no adminSys-secrets key and no GATE given. The public repository of the twin is printed, and nothing is written |
+| 4 | transferred | no GATE for X: no UniversalKey, or no adminSys-secrets key and no GATE given. The public repository of the twin is cloned over https into `$HOME/.cgs/PREFIX-NAME` and printed. The local space is not written |
 | 5 | the GATE did not serve | asys refused (ssh exits non-zero, not 255); the GATE is unreachable or ssh is missing; no answer in 300 s; a bad answer I2; a STATE that fails the Merkle check |
 
 ## 5. The places
@@ -209,15 +220,19 @@ terminal, nothing is asked and the behaviour is the one above.
 
 ## 6. The transfer, the registration request I1, and the genkey command
 
-**The transfer**, with exit 4. htbs asks no GATE and names the twin's
-public repository, `transfer/PREFIX-NAME` of the pipeline record:
+**The transfer**, with exit 4. htbs asks no GATE. It clones the twin's
+public repository, `transfer/PREFIX-NAME` of the pipeline record, over https
+into `$HOME/.cgs/PREFIX-NAME`, and prints where:
 
 ```bash
 # htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
 # The twin is sent to its public repository:
 twin: github:htas1/ht-synthcase
-get it: git clone https://github.com/htas1/ht-synthcase.git
+cloned into: /home/you/.cgs/ht-synthcase
 ```
+
+A folder already there is never overwritten. When the clone fails (exit 2),
+the last line reads `get it: git clone https://github.com/htas1/ht-synthcase.git`.
 
 With a UniversalKey, no adminSys-secrets key and no GATE given, the first
 line reads `no adminSys-secrets key and no --gate`.
@@ -231,7 +246,7 @@ word is X's short host name:
 ```bash
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
 # Make one, then run htbs tw-connect synthcase again:
-pixi run genkey create --universal --email you@example.org --server molo1 --host laptop
+genkey create --universal --email you@example.org --server molo1 --host laptop
 ```
 
 **A key the GATE does not know.** htbs prints the request I1, one TOML
@@ -240,7 +255,7 @@ block that X sends to ORX as it is. It holds one line per public line of
 
 ```toml
 # htbs tw-connect synthcase: registration request for the ORX of molo1.
-# Send this block as it is; once ORX has run asys register, run htbs tw-connect synthcase again.
+# Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
 kind = "tw-connect"
 name = "synthcase"
 gate = "molo1"
@@ -254,7 +269,9 @@ The request carries public lines only: no secret, no e-mail.
 ## 7. The answer I2
 
 When it serves, the GATE prints one TOML document on the stdout of
-`ssh ALIAS tw-connect NAME` and exits 0. It has twelve keys, all required.
+`ssh ALIAS tw-connect NAME` and exits 0. It has twelve keys, all required, and one optional,
+`role` (`"usrx"`, the default, or `"devx"`), the profile of X on the GATE, and
+`pixi`, the text of the `pixi.toml` of that profile.
 An unknown key is ignored. htbs checks them in this order:
 
 | Key | Type | Check | Example |
@@ -271,6 +288,13 @@ An unknown key is ignored. htbs checks them in this order:
 | `host_ts` | string | `htbs-` and 14 digits | `"htbs-20261223101500"` |
 | `merkle_root` | string | 64 lower-case hexadecimal digits | the STATE's `[tree_integrity] merkle_root` |
 | `gts` | string | not empty | the text of the STATE |
+
+**`pixi`** is the `pixi.toml` of the Operating Space, the GATE's own for the
+profile of X. Its `[tasks]` table holds one task and no other: `htas` for a
+USRX, `htas-dev` for a DEVX, which opens a shell with HTAS (and, for a DEVX,
+the development tools). Any other task, or no `tasks`, exits 5 and writes
+nothing. htbs writes it at the root of the Operating Space, never over a
+`pixi.toml` with other bytes there (exit 2); without `pixi`, none is placed.
 
 The STATE travels inside the answer, in `gts`, as a multi-line TOML
 string, so one ssh call carries both. A missing key, a wrong type or a
@@ -358,8 +382,9 @@ with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
 
 ## 11. What htbs never does
 
-- It never runs asys, and never runs cgitsync, on X or on the GATE. It runs
-  two programs, genkey and ssh, never through a shell.
+- It never runs asys, and never runs cgitsync on the GATE. On X it runs
+  genkey, ssh, `git clone` (https, the public twin) and, once served,
+  `cgitsync bootstrap`, never through a shell.
 - It never asks the master password: genkey does, even when htbs runs genkey
   in its own process.
 - It never opens `~/.cgs/.ukey/` and never reads a secret. The KYC, X's

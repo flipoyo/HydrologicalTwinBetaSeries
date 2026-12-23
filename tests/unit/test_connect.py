@@ -26,6 +26,8 @@ import pytest
 
 from HydrologicalTwinBetaSeries import connect
 from HydrologicalTwinBetaSeries.connect import (
+    BOOTSTRAP_TIMEOUT,
+    CLONE_TIMEOUT,
     CONNECT_TIMEOUT,
     EXIT_GATE,
     EXIT_REGISTER,
@@ -40,7 +42,9 @@ from HydrologicalTwinBetaSeries.connect import (
     Refused,
     RegistrationRequest,
     TwConnect,
+    check_pixi,
     check_state,
+    config_name,
 )
 from HydrologicalTwinBetaSeries.local import CgsParts, LocalSpace
 from HydrologicalTwinBetaSeries.names import PipelineRecord, TwinName, TwinNameError
@@ -83,25 +87,28 @@ WHERE_ONE = (
 WHERE_CRYPT = WHERE_ONE + "crypt\t0f3a.crypt.ukey\t2048\t0600\t2026-12-23 10:15\n"
 
 # The KYC transfers (no GATE asked)
-TRANSFER_NO_UKEY = """\
-# htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
-# The twin is sent to its public repository:
-twin: github:htas1/ht-synthcase
-get it: git clone https://github.com/htas1/ht-synthcase.git
-"""
-TRANSFER_NO_SECRETS = TRANSFER_NO_UKEY.replace(
-    "no UniversalKey on this machine", "no adminSys-secrets key and no --gate"
-)
+CLONE_URL = "https://github.com/htas1/ht-synthcase.git"
+
+
+def transfer_text(home, reason="no UniversalKey on this machine"):
+    return (
+        f"# htbs tw-connect synthcase: KYC: {reason}, so no GATE is asked.\n"
+        "# The twin is sent to its public repository:\n"
+        "twin: github:htas1/ht-synthcase\n"
+        f"cloned into: {home / '.cgs' / 'ht-synthcase'}\n"
+    )
+
+
 
 # TwConnect §5.3, exactly
 GENKEY_COMMAND = """\
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
 # Make one, then run htbs tw-connect synthcase again:
-pixi run genkey create --universal --email EMAIL --server molo1 --host laptop
+genkey create --universal --email EMAIL --server molo1 --host laptop
 """
 I1 = """\
 # htbs tw-connect synthcase: registration request for the ORX of molo1.
-# Send this block as it is; once ORX has run asys register, run htbs tw-connect synthcase again.
+# Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
 kind = "tw-connect"
 name = "synthcase"
 gate = "molo1"
@@ -130,6 +137,8 @@ genkey list --public --email EMAIL
 # 5. served: the GATE answers I2, one TOML document on stdout
 ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
 # 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
+# 7. the Operating Space, in $HOME/.cgs; a DEVX bootstraps synthcase-dev-beta.cgs instead
+cgitsync bootstrap "$LOCAL/.config/synthcase.cgs" ht-synthcase
 """
 
 _DROP = object()
@@ -145,7 +154,10 @@ def completed(argv, returncode=0, stdout="", stderr=""):
 class FakeRunner:
     """A Runner faking genkey and ssh; it records (argv, timeout) and refuses any other program."""
 
-    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None):
+    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None, bootstrap=0, clone=0):
+        self.home = None  # set by tw_connect: the HOME in which git and cgitsync make their folders
+        self.bootstrap = bootstrap
+        self.clone = clone
         self.where = where
         self.listed = listed
         self.ssh = ssh
@@ -163,6 +175,16 @@ class FakeRunner:
             if isinstance(self.ssh, BaseException):
                 raise self.ssh
             return self.ssh
+        if argv[:2] == ["git", "clone"]:
+            assert argv[2] == CLONE_URL and argv[3] == str(self.home / ".cgs" / "ht-synthcase")
+            if self.clone == 0:
+                Path(argv[3]).mkdir(parents=True)
+            return completed(argv, self.clone, "", "" if self.clone == 0 else "fatal: no route")
+        if argv[:2] == ["cgitsync", "bootstrap"]:
+            if self.bootstrap == 0:
+                self.made = len(list((self.home / ".cgs").glob("ht-synthcase-2*"))) + 1
+                (self.home / ".cgs" / f"ht-synthcase-2026122310160{self.made}").mkdir(parents=True)
+            return completed(argv, self.bootstrap, "", "" if self.bootstrap == 0 else "boom")
         raise AssertionError(f"htbs ran a program it must never run: {argv}")
 
 
@@ -200,7 +222,7 @@ def answer_dict(**changes):
 
 
 def toml_value(key, value):
-    if key == "gts" and isinstance(value, str) and value and "'''" not in value:
+    if key in ("gts", "pixi") and isinstance(value, str) and value and "'''" not in value:
         return "'''\n" + value + "'''"
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -241,7 +263,14 @@ def tw_connect(home, runner, out, **changes):
         out=out,
     )
     values.update(changes)
+    runner.home = home
     return TwConnect(**values)
+
+
+def ssh_call(runner):
+    """The one ssh call of the runner: (argv, timeout)."""
+    (call,) = [c for c in runner.calls if c[0][0] == "ssh"]
+    return call
 
 
 def space_root(home):
@@ -263,8 +292,8 @@ def assert_nothing_written(home):
 def test_public_names_are_the_frozen_ones():
     assert connect.__all__ == [
         "Answer", "AnswerError", "CONNECT_TIMEOUT", "EXIT_GATE", "EXIT_REGISTER", "EXIT_SERVED",
-        "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "GateSession", "Refused",
-        "RegistrationRequest", "SSH_TIMEOUT", "TwConnect", "check_state",
+        "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "ROLES", "ROLE_TASK", "GateSession", "Refused",
+        "RegistrationRequest", "SSH_TIMEOUT", "TwConnect", "check_pixi", "check_state", "config_name",
     ]
     assert (EXIT_SERVED, EXIT_USAGE, EXIT_REGISTER, EXIT_TRANSFER, EXIT_GATE) == (0, 2, 3, 4, 5)
     assert (SSH_TIMEOUT, CONNECT_TIMEOUT) == (300.0, 15)
@@ -310,23 +339,23 @@ def test_gate_session_argv_sends_nothing_but_tw_connect_name():
 def test_no_ukey_transfers_and_exits_4_with_no_password_and_no_ssh(home, gate):
     runner, out = FakeRunner(where=WHERE_NONE, ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=gate, email=None).run() == EXIT_TRANSFER
-    assert out.getvalue() == TRANSFER_NO_UKEY
-    assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
+    assert out.getvalue() == transfer_text(home)
+    assert [c[0][:2] for c in runner.calls] == [["genkey", "where"], ["git", "clone"]]
     assert_nothing_written(home)
 
 
 def test_a_ukey_with_no_secrets_key_and_no_gate_transfers_and_exits_4(home):
     runner, out = FakeRunner(ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
-    assert out.getvalue() == TRANSFER_NO_SECRETS
-    assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
+    assert out.getvalue() == transfer_text(home, "no adminSys-secrets key and no --gate")
+    assert [c[0][:2] for c in runner.calls] == [["genkey", "where"], ["git", "clone"]]
     assert_nothing_written(home)
 
 
 def test_a_secrets_key_and_no_gate_asks_the_default_gate_of_the_record(home):
     runner, out = FakeRunner(where=WHERE_CRYPT, ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
-    assert runner.calls[-1][0] == SSH_ARGV
+    assert ssh_call(runner)[0] == SSH_ARGV
     space = LocalSpace.find(home)
     assert space.read_env()["gate"] == "molo1"
 
@@ -335,7 +364,7 @@ def test_a_given_gate_wins_over_the_default_gate(home):
     ssh = completed(["ssh", "-o", "ConnectTimeout=15", "htb1", "tw-connect", "synthcase"], 255, "", "x")
     runner = FakeRunner(where=WHERE_CRYPT, ssh=ssh)
     assert tw_connect(home, runner, io.StringIO(), gate="htb1").run() == EXIT_GATE
-    assert runner.calls[-1][0][3] == "htb1"
+    assert ssh_call(runner)[0][3] == "htb1"
 
 
 def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
@@ -348,7 +377,7 @@ def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
 def test_genkey_command_quotes_the_email():
     request = RegistrationRequest(TWIN, GATE, HOST, email="it's me@example.org")
     assert request.render().splitlines()[-1] == (
-        "pixi run genkey create --universal --email 'it'\"'\"'s me@example.org' "
+        "genkey create --universal --email 'it'\"'\"'s me@example.org' "
         "--server molo1 --host laptop"
     )
     assert RegistrationRequest(TWIN, GATE, HOST).render() == GENKEY_COMMAND
@@ -385,7 +414,7 @@ def test_a_key_the_gate_refuses_prints_i1_and_exits_3(home):
     runner, out = FakeRunner(ssh=denied), io.StringIO()
     assert tw_connect(home, runner, out).run() == EXIT_REGISTER
     assert out.getvalue() == I1.replace("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... me@laptop", PUBLIC)
-    assert runner.calls[-1] == (SSH_ARGV, SSH_TIMEOUT)
+    assert ssh_call(runner) == (SSH_ARGV, SSH_TIMEOUT)
     assert_nothing_written(home)
 
 
@@ -411,7 +440,7 @@ def test_refused_timed_out_or_unreachable_exits_5_and_writes_nothing(home, ssh, 
     runner.calls.clear()
     assert tw_connect(home, runner, out).run() == EXIT_GATE
     assert out.getvalue() == ""
-    assert runner.calls[-1] == (SSH_ARGV, SSH_TIMEOUT)
+    assert ssh_call(runner) == (SSH_ARGV, SSH_TIMEOUT)
     assert_nothing_written(home)
 
 
@@ -458,8 +487,9 @@ def test_served_sends_the_argv_checks_state_writes_the_answer_and_prints_the_sum
         (["genkey", "where"], WHERE_TIMEOUT),
         (["genkey", "list", "--public", "--email", EMAIL], None),
         (GateSession(GATE).argv(TWIN), SSH_TIMEOUT),
+        (["cgitsync", "bootstrap", str(space_root(home) / ".config" / "synthcase.cgs"), "ht-synthcase"], BOOTSTRAP_TIMEOUT),
     ]
-    assert runner.calls[-1][0] == SSH_ARGV
+    assert ssh_call(runner)[0] == SSH_ARGV
     assert checker.calls == [(FAKE_GTS, FAKE_ROOT)]
 
     root = space_root(home)
@@ -509,6 +539,8 @@ def test_served_sends_the_argv_checks_state_writes_the_answer_and_prints_the_sum
         f"local space: {root}\n"
         "twin: molo1:/home/synthcase-1\n"
         "open it: code --remote ssh-remote+molo1 /home/synthcase-1\n"
+        f"operating space: {home / '.cgs' / 'ht-synthcase-20261223101601'}\n"
+        f"go there: cd {home / '.cgs' / 'ht-synthcase-20261223101601'}\n"
     )
 
 
@@ -516,7 +548,7 @@ def test_the_gate_is_read_back_from_env_toml_on_the_second_run(home):
     assert tw_connect(home, FakeRunner(ssh=served()), io.StringIO()).run() == EXIT_SERVED
     runner, out = FakeRunner(ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
-    assert runner.calls[-1] == (SSH_ARGV, SSH_TIMEOUT)
+    assert ssh_call(runner) == (SSH_ARGV, SSH_TIMEOUT)
     assert "twin: molo1:/home/synthcase-1\n" in out.getvalue()
     state = space_root(home) / ".cgitsync" / "ht-synthcase-1.gts"
     assert state.read_text(encoding="utf-8") == FAKE_GTS
@@ -526,7 +558,7 @@ def test_gate_option_wins_over_the_kept_one(home):
     assert tw_connect(home, FakeRunner(ssh=served()), io.StringIO()).run() == EXIT_SERVED
     runner = FakeRunner(ssh=served())
     assert tw_connect(home, runner, io.StringIO(), gate="molo2").run() == EXIT_SERVED
-    assert runner.calls[-1][0] == ["ssh", "-o", "ConnectTimeout=15", "molo2", "tw-connect", "synthcase"]
+    assert ssh_call(runner)[0] == ["ssh", "-o", "ConnectTimeout=15", "molo2", "tw-connect", "synthcase"]
     assert tomllib.loads((space_root(home) / "env.toml").read_text())["gate"] == "molo2"
 
 
@@ -660,7 +692,7 @@ def test_a_bad_name_exits_2_and_runs_and_makes_nothing(home, name):
 def test_no_gate_runs_only_the_kyc_and_asks_no_password(home):
     runner, out = FakeRunner(ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
-    assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
+    assert runner.calls[0] == (["genkey", "where"], WHERE_TIMEOUT)
     assert_nothing_written(home)
 
 
@@ -936,7 +968,7 @@ def test_interactive_asks_the_gate_and_the_email_then_serves(home):
     assert run.run() == EXIT_SERVED
     assert asked == ["GATE [molo1]: ", "E-mail of your UniversalKey: "]
     assert runner.calls[1][0] == ["genkey", "list", "--public", "--email", EMAIL]
-    assert runner.calls[-1][0] == SSH_ARGV
+    assert ssh_call(runner)[0] == SSH_ARGV
 
 
 def test_interactive_with_a_secrets_key_asks_only_the_email(home):
@@ -961,7 +993,7 @@ def test_interactive_declining_the_ukey_transfers(home):
     run, out, _ = ask_connect(home, runner, ["", "n"], made=made)
     assert run.run() == EXIT_TRANSFER
     assert made == []
-    assert out.getvalue() == TRANSFER_NO_UKEY
+    assert out.getvalue() == transfer_text(home)
 
 
 def test_interactive_refuses_a_gate_that_is_not_a_bare_alias(home):
@@ -969,3 +1001,144 @@ def test_interactive_refuses_a_gate_that_is_not_a_bare_alias(home):
     run, _, _ = ask_connect(home, runner, ["me@molo1"])
     assert run.run() == EXIT_USAGE
     assert [argv[:2] for argv, _ in runner.calls] == [["genkey", "where"]]
+
+
+# -- the public twin is cloned over https; the Operating Space is bootstrapped from .config/ -----------
+
+
+def test_the_clone_has_its_timeout_and_lands_in_dot_cgs(home):
+    runner, out = FakeRunner(where=WHERE_NONE), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
+    assert runner.calls[1] == (["git", "clone", CLONE_URL, str(home / ".cgs" / "ht-synthcase")], CLONE_TIMEOUT)
+    assert (home / ".cgs" / "ht-synthcase").is_dir()
+
+
+def test_a_failed_clone_exits_2_and_prints_the_command_by_hand(home):
+    runner, out = FakeRunner(where=WHERE_NONE, clone=128), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_USAGE
+    assert out.getvalue().splitlines()[-1] == f"get it: git clone {CLONE_URL}"
+
+
+def test_a_folder_already_there_is_never_overwritten(home):
+    (home / ".cgs" / "ht-synthcase").mkdir(parents=True)
+    runner, out = FakeRunner(where=WHERE_NONE), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
+    assert [c[0][0] for c in runner.calls] == ["genkey"]
+    assert out.getvalue() == transfer_text(home)
+
+
+def test_served_writes_name_dot_cgs_in_config_bootstraps_and_goes_to_the_operating_space(home):
+    runner, out = FakeRunner(ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_SERVED
+    root = space_root(home)
+    assert (root / ".config" / "synthcase.cgs").read_text() == (root / "name.cgs").read_text()
+    opened = home / ".cgs" / "ht-synthcase-20261223101601"
+    assert out.getvalue().splitlines()[-2:] == [f"operating space: {opened}", f"go there: cd {opened}"]
+
+
+def test_a_devx_is_bootstrapped_from_name_dev_beta_on_the_default_branch(home):
+    runner, out = FakeRunner(ssh=served(answer_dict(role="devx", branch="main"))), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_SERVED
+    root = space_root(home)
+    cgs = tomllib.loads((root / ".config" / "synthcase-dev-beta.cgs").read_text())
+    assert cgs["project"] == {"name": "ht-synthcase", "default_branch": "HT-BETA"}
+    assert not (root / ".config" / "synthcase.cgs").exists()
+    assert runner.calls[-1][0][2] == str(root / ".config" / "synthcase-dev-beta.cgs")
+
+
+def test_a_failed_bootstrap_exits_2_and_prints_the_command_by_hand(home):
+    runner, out = FakeRunner(ssh=served(), bootstrap=1), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_USAGE
+    assert "bootstrap it by hand: cgitsync bootstrap " in out.getvalue()
+    assert (space_root(home) / ".cgitsync" / "ht-synthcase-1.gts").is_file()
+
+
+def test_the_role_is_optional_and_only_usrx_or_devx(home):
+    assert Answer.parse(i2_text(answer_dict()), TWIN).role == "usrx"
+    assert Answer.parse(i2_text(answer_dict(role="devx")), TWIN).to_dict()["role"] == "devx"
+    with pytest.raises(AnswerError, match="role"):
+        Answer.parse(i2_text(answer_dict(role="admin")), TWIN)
+
+
+def test_config_name_follows_the_role_and_the_default_branch():
+    assert config_name("synthcase", "usrx", RECORD) == "synthcase.cgs"
+    assert config_name("synthcase", "devx", RECORD) == "synthcase-dev-beta.cgs"
+
+
+# -- the pixi.toml the GATE transmits: the one task of the role -----------------------------------------
+
+PIXI_USRX = '[workspace]\nname = "synthcase"\n\n[tasks]\nhtas = "pixi shell"\n'
+PIXI_DEVX = '[workspace]\nname = "synthcase"\n\n[tasks]\nhtas-dev = "pixi shell -e dev"\n'
+
+
+def operating_space(home):
+    (found,) = (home / ".cgs").glob("ht-synthcase-2*")
+    return found
+
+
+def test_a_usrx_gets_the_pixi_toml_of_the_gate_and_its_task(home):
+    runner, out = FakeRunner(ssh=served(answer_dict(pixi=PIXI_USRX))), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_SERVED
+    opened = operating_space(home)
+    assert (opened / "pixi.toml").read_text() == PIXI_USRX
+    assert out.getvalue().splitlines()[-1] == f"go there: cd {opened} && pixi run htas"
+
+
+def test_a_devx_gets_htas_dev(home):
+    data = answer_dict(role="devx", pixi=PIXI_DEVX)
+    runner, out = FakeRunner(ssh=served(data)), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_SERVED
+    assert (operating_space(home) / "pixi.toml").read_text() == PIXI_DEVX
+    assert out.getvalue().splitlines()[-2].endswith("&& pixi run htas-dev")
+    assert out.getvalue().splitlines()[-1] == "choose a state: cgitsync release load RELEASE, from the Operating Space"
+
+
+def test_with_no_pixi_toml_from_the_gate_none_is_placed(home):
+    runner, out = FakeRunner(ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_SERVED
+    assert not (operating_space(home) / "pixi.toml").exists()
+
+
+@pytest.mark.parametrize(
+    "role, text",
+    [
+        ("usrx", PIXI_DEVX),
+        ("devx", PIXI_USRX),
+        ("usrx", PIXI_USRX + 'test = "pytest"\n'),
+        ("usrx", '[workspace]\nname = "x"\n'),
+        ("usrx", "not = [toml"),
+    ],
+)
+def test_a_pixi_toml_with_another_task_is_refused_and_nothing_is_written(home, role, text):
+    runner, out = FakeRunner(ssh=served(answer_dict(role=role, pixi=text))), io.StringIO()
+    assert tw_connect(home, runner, out).run() == EXIT_GATE
+    assert [c[0][0] for c in runner.calls] == ["genkey", "genkey", "ssh"]
+    assert_nothing_written(home)
+    with pytest.raises(AnswerError):
+        Answer.parse(i2_text(answer_dict(role=role, pixi=text)), TWIN)
+
+
+def test_check_pixi_accepts_the_task_of_the_role_only():
+    check_pixi(PIXI_USRX, "usrx")
+    check_pixi(PIXI_DEVX, "devx")
+    with pytest.raises(AnswerError, match="htas-dev"):
+        check_pixi(PIXI_USRX, "devx")
+
+
+def test_a_pixi_toml_already_there_is_kept_or_refused_never_overwritten(home):
+    runner, out = FakeRunner(ssh=served(answer_dict(pixi=PIXI_USRX))), io.StringIO()
+    # bootstrap's own folder already holds another pixi.toml (the twin's repository has one)
+    original = FakeRunner.__call__
+
+    def with_existing(self, argv, timeout):
+        done = original(self, argv, timeout)
+        if list(argv)[:2] == ["cgitsync", "bootstrap"]:
+            (self.home / ".cgs" / f"ht-synthcase-2026122310160{self.made}" / "pixi.toml").write_text("[tasks]\nother = 'x'\n")
+        return done
+
+    FakeRunner.__call__ = with_existing
+    try:
+        assert tw_connect(home, runner, out).run() == EXIT_USAGE
+    finally:
+        FakeRunner.__call__ = original
+    assert (home / ".cgs" / "ht-synthcase-20261223101601" / "pixi.toml").read_text() == "[tasks]\nother = 'x'\n"

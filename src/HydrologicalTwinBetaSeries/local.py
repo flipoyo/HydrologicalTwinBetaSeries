@@ -47,6 +47,7 @@ _KEY_PATTERN: Final = re.compile(r"[a-z][a-z0-9_]*")
 _TS_FORMAT: Final = "%Y%m%d%H%M%S"
 _DIR_MODE: Final = 0o700
 _FILE_MODE: Final = 0o600
+_CONFIG_FILE: Final = re.compile(r"[a-z][a-z0-9]*(-dev-[a-z0-9]+)?\.cgs")
 _STATE_MODE: Final = 0o400
 _CGS_HEADER: Final = (
     "# name.cgs of {project}, written by htbs tw-connect from the answer of the GATE; do not edit.\n"
@@ -312,8 +313,12 @@ class LocalSpace:
 
     # -- serving ------------------------------------------------------------------------------
 
-    def write_served(self, *, state: str, gts: str, cgs: str, env: str) -> None:
-        """Write a served answer, all or nothing: ``.cgitsync/<state>``, ``name.cgs``, ``env.toml``.
+    def write_served(
+        self, *, state: str, gts: str, cgs: str, env: str, config: tuple[str, str] | None = None
+    ) -> None:
+        """Write a served answer, all or nothing: ``.cgitsync/<state>``, ``name.cgs``, ``env.toml``,
+        and ``.config/<file>`` when ``config`` is ``(file, text)``, the ``.cgs`` that
+        ``cgitsync bootstrap`` reads (mode 0600, ``file`` a bare ``*.cgs`` name).
 
         ``.cgitsync/<state>`` gets ``gts``, read only (0400); when it exists with the same bytes it
         is kept, and with other bytes the call is refused before anything is written. Each file is
@@ -348,6 +353,11 @@ class LocalSpace:
             targets.append((state_path, data, _STATE_MODE))
         targets.append((self.cgs_path, cgs.encode("utf-8"), _FILE_MODE))
         targets.append((self.env_path, env.encode("utf-8"), _FILE_MODE))
+        if config is not None:
+            file, text = config
+            if not isinstance(file, str) or not _CONFIG_FILE.fullmatch(file) or not isinstance(text, str):
+                raise _refuse(f"the config file {file!r} is not a bare NAME.cgs")
+            targets.append((self.root / ".config" / file, text.encode("utf-8"), _FILE_MODE))
 
         # The previous bytes of what will be replaced, to undo a half-done serve.
         previous: dict[Path, bytes | None] = {}

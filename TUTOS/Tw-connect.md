@@ -1,36 +1,40 @@
-# Tutorial — connect to a twin with `htbs tw-connect`
+# Tutorial — connect to a twin with `pixi run htbs tw-connect NAME`
 
 *Created: 2026-12-23*
 
 ## Abstract — read this first
 
 **What this document is.** A step-by-step tutorial: from a fresh clone of
-HydrologicalTwinBetaSeries (HTBS) to a twin served on your machine.
+HydrologicalTwinBetaSeries (HTBS) to your own Operating Space for a twin.
 
-**Why it exists.** A twin lives on a GATE, a host machine you reach by ssh.
-To be served, the GATE must know your ssh key, and your machine must keep
-what the GATE sends. `htbs tw-connect` does both sides on your machine.
-This tutorial walks you through it once, including the registration of
-your key.
+**Why it exists.** A twin lives on a GATE, a host machine. To work on it
+you need an Operating Space in `$HOME/.cgs`, and the GATE must know you.
+One command does it, and it is the only one you type:
 
-**What you will find.** Seven steps, each with the command to type and
-what you should see, then a table of what to do when something fails.
-The examples use the GATE `molo1` and the twin `synthcase`.
+```bash
+pixi run htbs tw-connect NAME
+```
 
-**Who it is for.** A person X who wants to work on a twin. You need no
-background in HTBS. You need Git, [Pixi](https://pixi.sh), an e-mail
-address, and the address and login of the GATE, which its operator gives
-you. That operator is called ORX below.
+**What you will find.** Four steps, each with what you should see, then a
+table of what to do when something fails. The examples use the twin
+`synthcase` and the default GATE, `MOLO1`.
 
-**What you need to do with it.** Follow the steps in order. Step 4 asks
-you to send a request to ORX and wait for the answer.
+**Who it is for.** A person X who wants to work on a twin, with no
+background in HTBS. You need Git, [Pixi](https://pixi.sh) and an e-mail
+address. The operator of the GATE is called ORX below.
+
+**What you need to do with it.** Follow the steps in order. Step 3 may
+ask you to send a request to ORX and wait for the answer.
 
 ```mermaid
 graph LR
     R["README.md"] --> T["this tutorial<br/>YOU ARE HERE"]
-    T --> F["first tw-connect<br/>exit 4 or 3"]
-    F -->|"the request I1"| O["ORX registers<br/>your key"]
-    O --> S["second tw-connect<br/>served, exit 0"]
+    T --> K{"htbs knows you?<br/>the KYC"}
+    K -->|"no key"| C["git clone https<br/>ht-NAME"]
+    K -->|"a key"| G["GATE MOLO1"]
+    G -->|"unknown: the request"| O["ORX registers<br/>your key"]
+    O --> G
+    G -->|"served"| B["cgitsync bootstrap<br/>your Operating Space"]
     T -.->|"the details"| D["docs/tw-connect.md"]
 
     classDef here fill:#1565C0,color:#fff,stroke:#111,stroke-width:2px;
@@ -47,139 +51,62 @@ cd HydrologicalTwinBetaSeries
 pixi install
 ```
 
-`pixi install` installs `htbs`, the command of this tutorial, with the two
-tools it needs: genkey, which manages your ssh keys, and ComplexGitSync,
-which checks what the GATE sends. Run every command below from this
-folder. Check it works:
+`pixi install` installs `htbs`, with what it needs: your ssh key tool and
+ComplexGitSync, which checks what the GATE sends and builds your Operating
+Space. Run the next command from this folder.
+
+## Step 2. Run tw-connect
 
 ```bash
-pixi run htbs tw-connect --help
+pixi run htbs tw-connect synthcase
 ```
 
-The help ends with two examples and the exit codes.
+On a terminal, htbs asks what it needs: the GATE (`MOLO1` by default,
+press Enter), your e-mail, and, if you have no key yet, whether to make
+one. Answer `Y` and you are asked, once, to choose a master password. You
+never type a command for the key: htbs does it.
 
-## Step 2. Give the GATE an ssh alias
+htbs first checks who you are (the KYC, Know Your Consumer), with no
+password. Then one of three things happens.
 
-htbs reaches the GATE through an ssh alias: a short name in your own
-`~/.ssh/config`. It never takes an address. Add a block like this one,
-with the address and login ORX gave you:
+## Step 3. What happens
+
+### 3a. You have no key: the public twin (exit 4)
+
+htbs asks no GATE. It clones the twin's public repository, over https, and
+you land on it:
 
 ```text
-Host molo1
-    HostName gate.example.org
-    User your-login
-```
-
-Keep the address in `~/.ssh/config` only. Never write it in a file that
-Git tracks, such as one in your HTBS clone. htbs refuses an address given
-as `--gate` (exit 2).
-
-## Step 3. Try a dry run
-
-```bash
-pixi run htbs tw-connect synthcase --gate molo1 --dry-run
-```
-
-This runs nothing and writes nothing. It prints, as plain bash, each step
-the real command will take: make the local space
-`$HOME/.cgs/htbs-<TS>/`, ask genkey who you are (`genkey where`), and ask
-the GATE (`ssh -o ConnectTimeout=15 molo1 tw-connect synthcase`). It exits
-0. If it exits 2, read the line starting with `htbs:` and see
-[When something fails](#when-something-fails).
-
-## Step 4. The first tw-connect: registration
-
-```bash
-pixi run htbs tw-connect synthcase --gate molo1 --email you@example.org
-```
-
-Use the e-mail of your UniversalKey, the store where genkey keeps your
-ssh keys under a master password. htbs passes the e-mail to genkey and
-never stores it. This first run makes your local space, then gives one
-of two answers.
-
-htbs first runs a KYC (Know Your Consumer): `genkey where`, with no
-password, says whether you have a UniversalKey and a key to
-adminSys-secrets, the repository that knows the GATEs. Without `--gate`,
-htbs asks `molo1`, the default GATE of the demo, only if you hold that key.
-
-On a terminal, htbs asks for what you left out (the GATE, your e-mail) and,
-with no UniversalKey, offers to make one: answer `Y`, and genkey asks you
-to choose a master password. Without a terminal, or if you answer `n`:
-
-### 4a. You have no UniversalKey yet (exit 4)
-
-htbs asks no GATE and sends you to the twin's public repository:
-
-```bash
 # htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
 # The twin is sent to its public repository:
 twin: github:htas1/ht-synthcase
-get it: git clone https://github.com/htas1/ht-synthcase.git
+cloned into: /home/you/.cgs/ht-synthcase
 ```
 
-Clone it to work on the public twin. To be served by `molo1`, make a
-UniversalKey, with your machine's short name in place of `laptop`:
+It never overwrites a folder that is already there. To be served by the
+GATE instead, run step 2 again and answer `Y` to the key.
+
+### 3b. The GATE does not know your key yet (exit 3)
+
+htbs prints a registration request, one block that holds only your public
+key lines: no secret, no e-mail. To keep it in a file:
 
 ```bash
-pixi run genkey create --universal --email you@example.org --server molo1 --host laptop
+pixi run htbs tw-connect synthcase > request-synthcase.toml
 ```
 
-genkey asks you to choose a master password,
-makes an ssh key for `molo1`, and keeps it in your UniversalKey.
+Send the block to ORX of `MOLO1` as it is, by e-mail or any channel you
+share. ORX registers you on the GATE and, if the twin's repository is not
+there yet, installs it in its current state. ORX tells you when it is done.
+If the repository is already on the GATE, you are simply put on it.
 
-genkey never changes a `Host` block you wrote, so your block of step 2
-does not know the new key yet. Point it at the key, using the key name
-genkey printed (such as `id_ed25519_molo1_laptop`):
+### 3c. Served: your Operating Space (exit 0)
 
-```bash
-pixi run genkey use --name id_ed25519_molo1_laptop --host molo1 --no-test
-```
-
-`--no-test` skips genkey's ssh test: the GATE answers `tw-connect` only.
-Then run the command of step 4 again. You now get 4b.
-
-### 4b. The GATE does not know your key yet (exit 3)
-
-genkey asks your master password, then htbs prints the registration
-request, I1. To keep it in a file, run the same command again with `>`;
-only the request goes into the file:
-
-```bash
-pixi run htbs tw-connect synthcase --gate molo1 --email you@example.org > request-synthcase.toml
-```
-
-The file holds one block, like this one:
-
-```toml
-# htbs tw-connect synthcase: registration request for the ORX of molo1.
-# Send this block as it is; once ORX has run asys register, run htbs tw-connect synthcase again.
-kind = "tw-connect"
-name = "synthcase"
-gate = "molo1"
-public_keys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop",
-]
-```
-
-Send this block to ORX as it is, by e-mail or any channel you share. It
-holds only your public key lines: no secret, no e-mail. ORX registers you
-on the GATE with `asys register` and tells you when it is done.
-
-## Step 5. The second tw-connect: served
-
-Once ORX says you are registered, run the same command again:
-
-```bash
-pixi run htbs tw-connect synthcase --gate molo1 --email you@example.org
-```
-
-genkey asks your master password, ssh asks the GATE, and htbs checks the
-answer. It checks above all the twin's STATE, `ht-synthcase-1.gts`: the
+Once ORX says you are registered, run step 2 again. htbs asks the GATE and
+checks the answer, above all the twin's STATE, `ht-synthcase-1.gts`: the
 GitTree State of the twin in its state 1, identified by its Merkle root.
-htbs recomputes the hashes of the STATE and refuses one whose Merkle root
-is not the one the GATE announced.
-Served, it exits 0 and prints:
+It refuses a STATE whose Merkle root is not the one the GATE announced.
+Served, htbs prints:
 
 ```text
 served: synthcase-1 (ht-synthcase, i = 1, branch HT-BETA)
@@ -187,37 +114,46 @@ state: /home/you/.cgs/htbs-20261223101500/.cgitsync/ht-synthcase-1.gts, merkle r
 local space: /home/you/.cgs/htbs-20261223101500
 twin: molo1:/home/synthcase-1
 open it: code --remote ssh-remote+molo1 /home/synthcase-1
+operating space: /home/you/.cgs/ht-synthcase-20261223101601
+go there: cd /home/you/.cgs/ht-synthcase-20261223101601 && pixi run htas
 ```
 
-htbs now keeps `molo1` in the local space, so the next time you may leave
-out `--gate`:
+htbs has built your Operating Space with `cgitsync bootstrap`, from a file
+it wrote in `.config/` of your local space. The file depends on your
+profile on the GATE, which the GATE tells htbs:
+
+| You are | The file | The branch |
+|---|---|---|
+| USRX, a user | `.config/synthcase.cgs` | the one the GATE served |
+| DEVX, a developer | `.config/synthcase-dev-beta.cgs` | the project's `default_branch`, `HT-BETA` |
+
+## Step 4. Go to your Operating Space
 
 ```bash
-pixi run htbs tw-connect synthcase --email you@example.org
+cd /home/you/.cgs/ht-synthcase-20261223101601
+pixi run htas
 ```
+
+That is the last line htbs printed. The GATE sent htbs the `pixi.toml` of
+your profile, and htbs placed it here. Its only task is `htas`, which
+opens a shell with HTAS. A DEVX has `htas-dev`, with the development tools
+in addition. No other task is there.
+
+A DEVX can then choose the state of the twin, a `.gts`, and load it with
+`cgitsync release load RELEASE` from the Operating Space. The twin itself stays on the GATE, in
+`/home/synthcase-1`: open it with the `code --remote` line above.
 
 Each new state of the twin comes with a higher number `i`, such as
 `synthcase-2` and `ht-synthcase-2.gts`. The older STATE files stay.
 
-## Step 6. Find the result and open the twin
-
-Everything htbs wrote is in your local space, the one folder
-`$HOME/.cgs/htbs-<TS>/`, readable by you alone:
+Your local space, `$HOME/.cgs/htbs-<TS>/`, is readable by you alone:
 
 | Entry | Holds |
 |---|---|
 | `.cgitsync/ht-synthcase-1.gts` | the STATE, read-only, never rewritten |
 | `name.cgs` | the twin's three repositories and its branch |
-| `env.toml` | what the GATE answered, and the alias `molo1` |
-| `.config/` | nothing yet |
-
-The twin itself stays on the GATE, in `/home/synthcase-1`. Open it with the
-line htbs printed last, in Visual Studio Code with its remote ssh
-extension:
-
-```bash
-code --remote ssh-remote+molo1 /home/synthcase-1
-```
+| `.config/synthcase.cgs` | the same text, the file `cgitsync bootstrap` reads |
+| `env.toml` | what the GATE answered, and the GATE kept for next time |
 
 ## When something fails
 
@@ -225,10 +161,10 @@ Read the lines starting with `htbs:`: the last one says why htbs stopped.
 
 | Exit | Means | What to do |
 |---|---|---|
-| 2 | a problem on your machine | Check NAME (lower-case letters and digits) and `--gate` (a bare alias, step 2). If a UniversalKey exists, give `--email`. If htbs names several `$HOME/.cgs/htbs-<TS>` folders, keep one. If it names genkey, run `pixi install` again |
-| 3 | registration needed | Follow step 4b |
-| 4 | no GATE for your machine | No UniversalKey: step 4a. Without `--gate`, the default GATE needs a key to adminSys-secrets: give `--gate molo1`, or ask the owner for that key |
-| 5 | the GATE did not serve | Check that `molo1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
+| 2 | a problem on your machine | Check NAME (lower-case letters and digits). If htbs names several `$HOME/.cgs/htbs-<TS>` folders, keep one. If the clone or `cgitsync bootstrap` failed, htbs prints the command to run by hand. If it names genkey, run `pixi install` again |
+| 3 | registration needed | Step 3b |
+| 4 | the public twin | Step 3a. To be served, answer `Y` to the key |
+| 5 | the GATE did not serve | Check that `MOLO1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
 
 The full list of cases is in the reference,
 [docs/tw-connect.md](../docs/tw-connect.md) §4.

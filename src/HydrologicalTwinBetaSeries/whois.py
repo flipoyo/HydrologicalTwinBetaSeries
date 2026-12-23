@@ -164,7 +164,7 @@ class Whois:
         try:
             done = runner([GENKEY, *args], timeout)
         except FileNotFoundError:
-            raise WhoisError(f"{GENKEY} not found: install sshKeyGen (pixi run genkey)") from None
+            raise WhoisError(f"{GENKEY} not found: run pixi install, sshKeyGen comes with it") from None
         except subprocess.TimeoutExpired:
             raise WhoisError(f"{command} timed out after {timeout} s") from None
         except OSError as exc:

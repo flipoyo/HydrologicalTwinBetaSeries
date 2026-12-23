@@ -1,7 +1,7 @@
 """TwConnect: ``htbs tw-connect NAME``, a person X asks a GATE for the twin NAME and keeps its answer.
 
 htbs is the local client. It runs genkey and ssh, each through its :data:`~.whois.Runner` and never
-through a shell, and nothing else: never asys, never cgitsync. asys, the forced command of as-usrx
+through a shell, and git clone and ``cgitsync bootstrap`` (once served): never asys. asys, the forced command of as-usrx
 on the GATE, consumes NAME and serves TWX; it answers I2, one TOML document on the stdout of
 ``ssh -o ConnectTimeout=15 ALIAS tw-connect NAME``, which carries the twin's STATE
 (``PREFIX-NAME-i.gts``, the GitTree State of the twin, identified by its Merkle root).
@@ -52,12 +52,16 @@ __all__ = [
     "EXIT_TRANSFER",
     "EXIT_USAGE",
     "GATE_ALIAS_PATTERN",
+    "ROLES",
+    "ROLE_TASK",
     "GateSession",
     "Refused",
     "RegistrationRequest",
     "SSH_TIMEOUT",
     "TwConnect",
+    "check_pixi",
     "check_state",
+    "config_name",
 ]
 
 _log = logging.getLogger(__name__)
@@ -125,17 +129,47 @@ _I2_ORDER: Final = (
 _REASONS: Final = ("unknown-key", "refused", "timeout", "unreachable")
 _CLONE_BASES: Final = {"github": "https://github.com/", "gitlab": "https://gitlab.com/"}
 
+ROLES: Final = ("usrx", "devx")
+"""The profiles of X on a GATE that I2 may name (``role``, optional, ``usrx`` when absent)."""
 
-def _render_transfer(twin: TwinName, repository: str, reason: str) -> str:
-    """The product of a transfer: why no GATE is asked, the public repository, how to get it."""
+ROLE_TASK: Final = {"usrx": "htas", "devx": "htas-dev"}
+"""The one task the ``pixi.toml`` of a role holds: ``htas`` for a USRX, ``htas-dev`` for a DEVX."""
+
+CLONE_TIMEOUT: Final = 600.0
+"""Seconds ``git clone`` of the public twin may take."""
+
+BOOTSTRAP_TIMEOUT: Final = 3600.0
+"""Seconds ``cgitsync bootstrap`` of the Operating Space may take."""
+
+
+def config_name(name: str, role: str, record: PipelineRecord) -> str:
+    """The ``.cgs`` of X's Operating Space, in the local space's ``.config/``: ``NAME.cgs`` for a
+    USRX, ``NAME-dev-SUFFIX.cgs`` for a DEVX, ``SUFFIX`` being the last part of the record's
+    ``default_branch`` in lower case (``HT-BETA`` gives ``beta``)."""
+    if role == "devx":
+        return f"{name}-dev-{record.default_branch.split('-')[-1].lower()}.cgs"
+    return f"{name}.cgs"
+
+
+def _clone_url(repository: str) -> str | None:
+    """The https URL of ``provider:owner/repository``, or None for a provider htbs does not know."""
     provider, _, path = repository.partition(":")
+    return f"{_CLONE_BASES[provider]}{path}.git" if provider in _CLONE_BASES else None
+
+
+def _render_transfer(twin: TwinName, repository: str, reason: str, cloned: Path | None) -> str:
+    """The product of a transfer: why no GATE is asked, the public repository, where it was cloned
+    (``cloned``), or the command to clone it by hand when htbs could not."""
     lines = [
         f"# htbs tw-connect {twin.name}: KYC: {reason}, so no GATE is asked.\n",
         "# The twin is sent to its public repository:\n",
         f"twin: {repository}\n",
     ]
-    if provider in _CLONE_BASES:
-        lines.append(f"get it: git clone {_CLONE_BASES[provider]}{path}.git\n")
+    url = _clone_url(repository)
+    if cloned is not None:
+        lines.append(f"cloned into: {cloned}\n")
+    elif url is not None:
+        lines.append(f"get it: git clone {url}\n")
     return "".join(lines)
 
 
@@ -191,6 +225,24 @@ def check_state(gts: str, merkle_root: str) -> None:
     _log.info("STATE checked: merkle root %s", merkle_root)
 
 
+def check_pixi(text: str, role: str) -> None:
+    """Check the ``pixi.toml`` the GATE transmits: TOML, with a ``tasks`` table whose only key is the
+    task of ``role`` (:data:`ROLE_TASK`), the only one X may run.
+
+    Raises:
+        AnswerError: not TOML, no ``tasks`` table, or any task but the one of the role.
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise _bad_answer(f"pixi is not TOML: {exc}") from exc
+    tasks = data.get("tasks")
+    want = ROLE_TASK[role]
+    if not isinstance(tasks, dict) or sorted(tasks) != [want]:
+        found = sorted(tasks) if isinstance(tasks, dict) else tasks
+        raise _bad_answer(f"the pixi.toml of a {role} holds the one task {want!r}, not {found!r}")
+
+
 @dataclass(frozen=True)
 class Answer:
     """The answer I2 of the GATE, checked against the twin it was asked for.
@@ -217,6 +269,8 @@ class Answer:
     merkle_root: str
     gts: str
     twin_state: TwinState = field(repr=False)
+    role: str = "usrx"
+    pixi: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.twin_state, TwinState):
@@ -252,6 +306,12 @@ class Answer:
             )
         if not self._text("gts"):
             raise _bad_answer("gts, the text of the STATE, is empty")
+        if self.role not in ROLES:
+            raise _bad_answer(f"role = {self.role!r} is neither of {', '.join(ROLES)}")
+        if not isinstance(self.pixi, str):
+            raise _bad_answer(f"pixi = {self.pixi!r} is not a string")
+        if self.pixi:
+            check_pixi(self.pixi, self.role)
 
     def _text(self, key: str) -> str:
         """The string field ``key``, or AnswerError when it is not a string."""
@@ -287,7 +347,8 @@ class Answer:
             twin_state = TwinState(twin, i)
         except TwinNameError as exc:
             raise _bad_answer(str(exc)) from exc
-        return cls(**{key: data[key] for key in _I2_ORDER}, twin_state=twin_state)
+        role = data.get("role", "usrx")  # optional: the profile of X on the GATE, usrx when absent
+        return cls(**{key: data[key] for key in _I2_ORDER}, twin_state=twin_state, role=role, pixi=data.get("pixi", ""))
 
     @classmethod
     def parse(cls, text: str, twin: TwinName) -> Answer:
@@ -312,8 +373,13 @@ class Answer:
         return CgsParts(pipeline=self.pipeline, local=self.local, cgs=self.cgs)
 
     def to_dict(self) -> dict[str, str | int]:
-        """The twelve keys of I2."""
-        return {key: getattr(self, key) for key in _I2_ORDER}
+        """The twelve keys of I2, then ``role`` when it is not ``usrx`` and ``pixi`` when there is one."""
+        data: dict[str, str | int] = {key: getattr(self, key) for key in _I2_ORDER}
+        if self.role != "usrx":
+            data["role"] = self.role
+        if self.pixi:
+            data["pixi"] = self.pixi
+        return data
 
 
 @dataclass(frozen=True)
@@ -434,14 +500,15 @@ class RegistrationRequest:
             return (
                 f"# htbs tw-connect {name}: no UniversalKey on this machine (genkey where).\n"
                 f"# Make one, then run htbs tw-connect {name} again:\n"
-                f"pixi run genkey create --universal --email {email} "
+                f"genkey create --universal --email {email} "
                 f"--server {shlex.quote(gate)} --host {shlex.quote(self.host)}\n"
             )
         keys = "".join(f"    {json.dumps(line)},\n" for line in self.public_keys)
         return (
             f"# htbs tw-connect {name}: registration request for the ORX of {gate}.\n"
-            f"# Send this block as it is; once ORX has run asys register, "
-            f"run htbs tw-connect {name} again.\n"
+            f"# Send this block as it is. ORX runs asys register, and installs the repository "
+            f"of {self.twin.tw} on the GATE in its current state if it is not there yet; "
+            f"then run htbs tw-connect {name} again.\n"
             f'kind = "tw-connect"\n'
             f"name = {json.dumps(name)}\n"
             f"gate = {json.dumps(gate)}\n"
@@ -526,12 +593,12 @@ class TwConnect:
                 return self._stop(asked, "the UniversalKey could not be made")
             kyc, gate, email = asked
         if not kyc.has_ukey:
-            return self._transfer(twin, record, "no UniversalKey on this machine")
+            return self._transfer(twin, record, "no UniversalKey on this machine", home)
         if gate is None and kyc.has_crypt:
             gate = record.gate_alias
             _log.info("GATE: the default of the pipeline record, %s (adminSys-secrets key found)", record.gate)
         if gate is None:
-            return self._transfer(twin, record, "no adminSys-secrets key and no --gate")
+            return self._transfer(twin, record, "no adminSys-secrets key and no --gate", home)
         _log.info("GATE: %s", gate)
 
         # 6. whois(X): the public lines, the master password typed into genkey
@@ -567,9 +634,10 @@ class TwConnect:
             cgs = LocalSpace.render_cgs(
                 answer.parts,
                 project=answer.tw,
-                branch=answer.branch,
+                branch=record.default_branch if answer.role == "devx" else answer.branch,
                 fallback_branch=record.fallback_branch,
             )
+            config = config_name(twin.name, answer.role, record)
             env = LocalSpace.render_env(
                 {
                     "gate": gate,
@@ -584,11 +652,30 @@ class TwConnect:
                     "pipeline": record.to_dict(),
                 }
             )
-            space.write_served(state=answer.state, gts=answer.gts, cgs=cgs, env=env)
+            space.write_served(state=answer.state, gts=answer.gts, cgs=cgs, env=env, config=(config, cgs))
         except LocalSpaceError as exc:
             return self._stop(EXIT_USAGE, f"the local space: {exc}")
-        self._print(self._summary(space, gate, answer))
         _log.info("tw-connect %s: served %s in %s", self.name, answer.twx, space.root)
+
+        # 10. the Operating Space: cgitsync bootstrap of .config/NAME.cgs (a DEVX: NAME-dev-SUFFIX.cgs)
+        source = space.root / ".config" / config
+        self._print(self._summary(space, gate, answer))
+        opened = self._bootstrap(source, answer, home)
+        if opened is None:
+            self._print(f"bootstrap it by hand: cgitsync bootstrap {shlex.quote(str(source))} {answer.tw}\n")
+            return self._stop(EXIT_USAGE, "cgitsync bootstrap failed: the local space is written, the Operating Space is not")
+        task = ROLE_TASK[answer.role]
+        if answer.pixi:
+            try:
+                self._place_pixi(opened, answer.pixi)
+            except OSError as exc:
+                return self._stop(EXIT_USAGE, f"pixi.toml not placed in {opened}: {exc}")
+            self._print(f"operating space: {opened}\ngo there: cd {shlex.quote(str(opened))} && pixi run {task}\n")
+            if answer.role == "devx":
+                self._print("choose a state: cgitsync release load RELEASE, from the Operating Space\n")
+        else:
+            self._print(f"operating space: {opened}\ngo there: cd {shlex.quote(str(opened))}\n")
+            _log.warning("the GATE sent no pixi.toml: none placed in %s", opened)
         return EXIT_SERVED
 
     def script(self, space: LocalSpace | None, gate: str | None, record: PipelineRecord | None = None) -> str:
@@ -640,6 +727,9 @@ class TwConnect:
             f"ssh -o ConnectTimeout={CONNECT_TIMEOUT} {gate or 'GATE'} tw-connect {name}\n"
             "# 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), "
             'name.cgs and env.toml in "$LOCAL"\n'
+            "# 7. the Operating Space, in $HOME/.cgs; a DEVX bootstraps "
+            f"{config_name(name, 'devx', record)} instead\n"
+            f'cgitsync bootstrap "$LOCAL/.config/{config_name(name, "usrx", record)}" {record.prefix}-{name}\n'
         )
 
     # -- the steps ----------------------------------------------------------------------------
@@ -713,11 +803,69 @@ class TwConnect:
             email = prompter.text("E-mail of your UniversalKey") or None
         return kyc, gate, email
 
-    def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str) -> int:
-        """Print the transfer of ``twin`` to its public repository, and return :data:`EXIT_TRANSFER`."""
+    def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str, home: Path) -> int:
+        """Clone the public repository of ``twin`` over https into ``$HOME/.cgs/PREFIX-NAME``, print
+        where, and return :data:`EXIT_TRANSFER`; :data:`EXIT_USAGE` when the clone fails, or the
+        folder is already there (nothing is overwritten)."""
         repository = record.transfer_repository(twin.name)
-        self._print(_render_transfer(twin, repository, reason))
-        return self._stop(EXIT_TRANSFER, f"{reason}: transferred to {repository}")
+        url = _clone_url(repository)
+        target = home / ".cgs" / f"{record.prefix}-{twin.name}"
+        if url is None:
+            self._print(_render_transfer(twin, repository, reason, None))
+            return self._stop(EXIT_TRANSFER, f"{reason}: transferred to {repository}")
+        if target.exists():
+            self._print(_render_transfer(twin, repository, reason, target))
+            return self._stop(EXIT_TRANSFER, f"{reason}: {target} is already there, nothing cloned")
+        try:
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            done = self.runner(["git", "clone", url, str(target)], CLONE_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            done = None
+            detail = f"{type(exc).__name__}: {exc}"
+        else:
+            detail = (done.stderr or "").strip() or f"exit {done.returncode}"
+        if done is None or done.returncode != 0:
+            self._print(_render_transfer(twin, repository, reason, None))
+            return self._stop(EXIT_USAGE, f"git clone of {repository} failed: {detail}")
+        self._print(_render_transfer(twin, repository, reason, target))
+        return self._stop(EXIT_TRANSFER, f"{reason}: {repository} cloned into {target}")
+
+    @staticmethod
+    def _place_pixi(opened: Path, text: str) -> None:
+        """Write the GATE's ``pixi.toml`` at the root of the Operating Space ``opened``. One that is
+        already there with the same bytes is kept; with other bytes it is never overwritten.
+
+        Raises:
+            OSError: the file exists with other bytes, or cannot be written.
+        """
+        target = opened / "pixi.toml"
+        data = text.encode("utf-8")
+        if target.exists():
+            if target.read_bytes() != data:
+                raise FileExistsError(f"{target} exists with other bytes; it is never overwritten")
+            return
+        target.write_bytes(data)
+        _log.info("pixi.toml placed: %s", target)
+
+    def _bootstrap(self, source: Path, answer: Answer, home: Path) -> Path | None:
+        """Run ``cgitsync bootstrap SOURCE PROJECT`` through the runner; it makes a fresh
+        ``$HOME/.cgs/PROJECT-<timestamp>/``. Return that folder (the newest one), or None when
+        cgitsync failed or made none."""
+        base = home / ".cgs"
+        before = set(base.glob(f"{answer.tw}-*"))
+        try:
+            done = self.runner(["cgitsync", "bootstrap", str(source), answer.tw], BOOTSTRAP_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _log.error("cgitsync bootstrap: %s: %s", type(exc).__name__, exc)
+            return None
+        if done.returncode != 0:
+            _log.error("cgitsync bootstrap failed, exit %d: %s", done.returncode, (done.stderr or "").strip())
+            return None
+        made = sorted(set(base.glob(f"{answer.tw}-*")) - before, key=lambda p: p.stat().st_mtime)
+        if not made:
+            _log.error("cgitsync bootstrap made no %s-* folder in %s", answer.tw, base)
+            return None
+        return made[-1]
 
     def _host(self) -> str:
         """X's short host name."""

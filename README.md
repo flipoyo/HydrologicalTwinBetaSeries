@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.5.1
+# HydrologicalTwinBetaSeries v0.6.0
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -80,15 +80,17 @@ htbs first checks who you are (KYC), through genkey and with no password.
 You get one of four answers:
 
 - **Transferred (exit 4).** With no UniversalKey, or with no GATE known
-  for your machine, htbs asks no GATE and names the twin's public
-  repository, `github:htas1/ht-NAME`, with its `git clone` line.
+  for your machine, htbs asks no GATE and clones the twin's public
+  repository, `github:htas1/ht-NAME`, over https into `$HOME/.cgs/ht-NAME`.
 - **Registration needed (exit 3).** With a UniversalKey that holds no key,
   htbs prints the genkey command that makes one. With a key the GATE does not know yet, it
   prints a registration request: send it, as it is, to ORX, the operator
   of the GATE, then run the same command again.
 - **Refused (exit 5).** The GATE refused, did not answer in time, or sent
   an answer that failed htbs's checks. Nothing of it is written.
-- **Served (exit 0).** htbs keeps the answer in your local space,
+- **Served (exit 0).** htbs keeps the answer in your local space and builds
+  your Operating Space in `$HOME/.cgs` with `cgitsync bootstrap`, from
+  `.config/NAME.cgs`, or `NAME-dev-beta.cgs` for a developer (DEVX). It keeps the answer in your local space,
   `$HOME/.cgs/htbs-<TS>/`, one folder per machine. It holds the twin's
   STATE, `ht-NAME-i.gts`: the GitTree State of the twin in its state `i`,
   which htbs accepts only once its Merkle root checks out. htbs then
