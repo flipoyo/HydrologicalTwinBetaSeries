@@ -3,8 +3,8 @@
 Asked only when stdin and stdout are a terminal (:func:`is_interactive`); otherwise htbs keeps its
 plain behaviour and exit codes. Questions go to stderr, so that stdout stays the product.
 
-sshKeyGen (``genkey``) and adminSys are imported here, inside the functions, so that ``htbs --help``
-and every non-interactive run need neither of them. The master password is never asked by htbs: it
+sshKeyGen (``genkey``) is imported here, inside the function, so that ``htbs --help`` and every
+non-interactive run need no genkey. adminSys is not used: htbs knows adminSys-secrets alone. The master password is never asked by htbs: it
 is typed into genkey's own prompt, which :func:`create_ukey` runs in this process.
 
 This module imports no other HTBS module.
@@ -13,17 +13,23 @@ This module imports no other HTBS module.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final, TextIO
 
-__all__ = ["Prompter", "create_ukey", "is_interactive", "known_gates"]
+__all__ = ["Prompter", "SECRETS_DIR_VAR", "create_ukey", "is_interactive", "known_gates"]
 
 _log = logging.getLogger(__name__)
 
 _YES: Final = ("y", "yes", "o", "oui")
 _NO: Final = ("n", "no", "non")
+SECRETS_DIR_VAR: Final = "ADMINSYS_SECRETS"
+"""The environment variable that names the clone of adminSys-secrets."""
+_GATE_FILE: Final = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")
 
 
 def is_interactive(stdin: TextIO | None = None, stdout: TextIO | None = None) -> bool:
@@ -72,23 +78,22 @@ class Prompter:
         return self.text(question, default)
 
 
-def known_gates() -> tuple[str, ...]:
-    """The ssh aliases of the GATEs adminSys's inventory names, or ``()`` when it cannot be read.
+def known_gates(secrets_dir: Path | str | None = None) -> tuple[str, ...]:
+    """The ssh aliases of the GATEs adminSys-secrets names, or ``()`` when there is no clone to look in.
 
-    Uses ``adminsys.hosts.load_inventory`` and keeps only the names, lower-cased: an address read
-    there never leaves it. A missing adminSys, a missing or still locked secrets directory, or a
-    bad inventory gives ``()``, never an error.
+    adminSys-secrets holds one file ``hosts/NAME.toml`` per GATE. git-crypt hides the contents, not
+    the names, so htbs lists the file names of the clone in ``secrets_dir`` (default: the folder
+    ``$ADMINSYS_SECRETS``) and **opens no file**: no address, no login is ever read. A name is kept
+    when it is an upper case host name; its alias is its lower case (``MOLO1`` gives ``molo1``).
     """
-    try:
-        from adminsys.hosts import load_inventory
-    except ImportError:
-        _log.info("adminSys is not installed: no GATE list")
+    base = secrets_dir if secrets_dir is not None else os.environ.get(SECRETS_DIR_VAR)
+    if not base:
         return ()
     try:
-        return tuple(name.lower() for name in load_inventory())
-    except Exception as exc:  # the inventory refuses with several classes; none must stop htbs
-        _log.info("adminSys inventory not read: %s", type(exc).__name__)
+        files = sorted((Path(base) / "hosts").glob("*.toml"))
+    except OSError:
         return ()
+    return tuple(f.stem.lower() for f in files if _GATE_FILE.fullmatch(f.stem))
 
 
 def create_ukey(email: str, gate: str, host: str, main: Callable[[list[str]], int] | None = None) -> int:

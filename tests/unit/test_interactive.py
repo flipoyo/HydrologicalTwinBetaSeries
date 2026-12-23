@@ -2,7 +2,6 @@
 
 import io
 import sys
-import types
 
 from HydrologicalTwinBetaSeries import interactive
 from HydrologicalTwinBetaSeries.interactive import (
@@ -60,29 +59,25 @@ def test_is_interactive_needs_two_terminals():
     assert is_interactive(Stream(False), Stream(True)) is False
 
 
-def test_known_gates_keeps_only_lower_case_names(monkeypatch):
-    fake = types.ModuleType("adminsys.hosts")
-    fake.load_inventory = lambda: {"HTB1": object(), "MOLO1": object()}
-    monkeypatch.setitem(sys.modules, "adminsys", types.ModuleType("adminsys"))
-    monkeypatch.setitem(sys.modules, "adminsys.hosts", fake)
-    assert known_gates() == ("htb1", "molo1")
+def test_known_gates_lists_the_file_names_and_opens_no_file(tmp_path):
+    (tmp_path / "hosts").mkdir()
+    for name in ("MOLO1.toml", "HTB1.toml", "notes.toml", "README.md"):
+        (tmp_path / "hosts" / name).write_bytes(b"\x00GITCRYPT")
+    (tmp_path / "hosts" / "MOLO1.toml").chmod(0)  # unreadable: the names are enough
+    assert known_gates(tmp_path) == ("htb1", "molo1")
 
 
-def test_known_gates_is_empty_when_the_inventory_is_locked(monkeypatch):
-    fake = types.ModuleType("adminsys.hosts")
+def test_known_gates_reads_the_environment_variable(tmp_path, monkeypatch):
+    (tmp_path / "hosts").mkdir()
+    (tmp_path / "hosts" / "MOLO1.toml").write_bytes(b"")
+    monkeypatch.setenv(interactive.SECRETS_DIR_VAR, str(tmp_path))
+    assert known_gates() == ("molo1",)
 
-    def locked():
-        raise RuntimeError("locked")
 
-    fake.load_inventory = locked
-    monkeypatch.setitem(sys.modules, "adminsys", types.ModuleType("adminsys"))
-    monkeypatch.setitem(sys.modules, "adminsys.hosts", fake)
+def test_known_gates_is_empty_with_no_clone(tmp_path, monkeypatch):
+    monkeypatch.delenv(interactive.SECRETS_DIR_VAR, raising=False)
     assert known_gates() == ()
-
-
-def test_known_gates_is_empty_without_adminsys(monkeypatch):
-    monkeypatch.setitem(sys.modules, "adminsys.hosts", None)
-    assert known_gates() == ()
+    assert known_gates(tmp_path) == ()
 
 
 def test_create_ukey_calls_genkey_create_in_process():
@@ -97,4 +92,4 @@ def test_create_ukey_reports_a_missing_sshkeygen(monkeypatch):
 
 
 def test_the_module_exports_its_names():
-    assert interactive.__all__ == ["Prompter", "create_ukey", "is_interactive", "known_gates"]
+    assert interactive.__all__ == ["Prompter", "SECRETS_DIR_VAR", "create_ukey", "is_interactive", "known_gates"]

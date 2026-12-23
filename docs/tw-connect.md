@@ -62,7 +62,8 @@ straight to a GitTree State. It is empty (`""`) until the first release.
 Its field `gate` (`MOLO1`) is the GATE asked by default, named as
 adminSys-secrets names its hosts; its ssh alias is its lower case, `molo1`.
 Its field `transfer` (`github:htas1`) is where a twin goes when htbs asks no
-GATE: `transfer/PREFIX-NAME`, `github:htas1/ht-synthcase`.
+GATE: `transfer/PREFIX-NAME`, `github:htas1/ht-synthcase`. Its field `secrets`
+(`github:flipoyo/adminSys-secrets`) names the repository that holds the GATE ids.
 
 **`i` only grows.** It counts every `.gts` emitted for the twin, whatever
 the branch. The GATE keeps it. htbs reads `i` from the answer and never
@@ -200,8 +201,8 @@ htbs writes nothing on the GATE. The answer names two places there:
   space, which the `.local` part names (`molo1:htbs-20261223101500/ht-synthcase`).
 
 **On a terminal** (stdin and stdout, not `--dry-run`), htbs asks what you
-left out: the GATE (`molo1` by default, the names adminSys's inventory gives
-when it can be read), the e-mail of your UniversalKey, and, with no
+left out: the GATE (`molo1` by default, the names of `hosts/*.toml` in your clone of
+adminSys-secrets, found by `$ADMINSYS_SECRETS`), the e-mail of your UniversalKey, and, with no
 UniversalKey, whether to make one now. It runs `genkey create --universal`
 in its own process; genkey asks the master password itself. Without a
 terminal, nothing is asked and the behaviour is the one above.

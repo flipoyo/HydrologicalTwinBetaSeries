@@ -11,3 +11,5 @@ fallback_branch = "main"
 gate = "MOLO1"
 # transfer: provider:owner of the public twins; no GATE for X sends the twin to transfer/PREFIX-NAME.
 transfer = "github:htas1"
+# secrets: the repository that holds the GATE ids (git-crypt); htbs lists the file names of hosts/ in its clone.
+secrets = "github:flipoyo/adminSys-secrets"

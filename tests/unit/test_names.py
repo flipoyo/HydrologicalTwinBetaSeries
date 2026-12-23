@@ -26,6 +26,7 @@ HTBS = {
     "fallback_branch": "main",
     "gate": "MOLO1",
     "transfer": "github:htas1",
+    "secrets": "github:flipoyo/adminSys-secrets",
 }
 KEYS = list(HTBS)
 
@@ -209,6 +210,7 @@ def test_to_dict_keeps_the_order():
         "fallback_branch",
         "gate",
         "transfer",
+        "secrets",
     ]
 
 
@@ -354,3 +356,13 @@ def test_transfer_must_be_provider_and_owner(bad):
 def test_transfer_repository_refuses_a_bad_name():
     with pytest.raises(TwinNameError):
         _record().transfer_repository("Bad")
+
+
+@pytest.mark.parametrize("bad", ["", "flipoyo/adminSys-secrets", "github:flipoyo", "bitbucket:a/b", "github:a/b/c"])
+def test_secrets_must_be_provider_owner_and_repository(bad):
+    with pytest.raises(TwinNameError, match="secrets"):
+        _record(secrets=bad)
+
+
+def test_htbs_record_names_adminsys_secrets():
+    assert PipelineRecord.load().secrets == "github:flipoyo/adminSys-secrets"

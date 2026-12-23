@@ -56,6 +56,7 @@ RECORD = PipelineRecord(
     fallback_branch="main",
     gate="MOLO1",
     transfer="github:htas1",
+    secrets="github:flipoyo/adminSys-secrets",
 )
 TWIN = TwinName(RECORD, "synthcase")
 NOW = datetime(2026, 12, 23, 10, 15, 0, tzinfo=timezone.utc)
