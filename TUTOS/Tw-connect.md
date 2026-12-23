@@ -28,7 +28,7 @@ you to send a request to ORX and wait for the answer.
 ```mermaid
 graph LR
     R["README.md"] --> T["this tutorial<br/>YOU ARE HERE"]
-    T --> F["first tw-connect<br/>exit 3"]
+    T --> F["first tw-connect<br/>exit 4 or 3"]
     F -->|"the request I1"| O["ORX registers<br/>your key"]
     O --> S["second tw-connect<br/>served, exit 0"]
     T -.->|"the details"| D["docs/tw-connect.md"]
@@ -96,20 +96,32 @@ pixi run htbs tw-connect synthcase --gate molo1 --email you@example.org
 Use the e-mail of your UniversalKey, the store where genkey keeps your
 ssh keys under a master password. htbs passes the e-mail to genkey and
 never stores it. This first run makes your local space, then gives one
-of two answers, both with exit 3.
+of two answers.
 
-### 4a. You have no UniversalKey yet
+htbs first runs a KYC (Know Your Consumer): `genkey where`, with no
+password, says whether you have a UniversalKey and a key to
+adminSys-secrets, the repository that knows the GATEs. Without `--gate`,
+htbs asks `molo1`, the default GATE of the demo, only if you hold that key.
 
-htbs prints the command that makes one:
+### 4a. You have no UniversalKey yet (exit 4)
+
+htbs asks no GATE and sends you to the twin's public repository:
 
 ```bash
-# htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
-# Make one, then run htbs tw-connect synthcase again:
+# htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
+# The twin is sent to its public repository:
+twin: github:htas1/ht-synthcase
+get it: git clone https://github.com/htas1/ht-synthcase.git
+```
+
+Clone it to work on the public twin. To be served by `molo1`, make a
+UniversalKey, with your machine's short name in place of `laptop`:
+
+```bash
 pixi run genkey create --universal --email you@example.org --server molo1 --host laptop
 ```
 
-Run that last line as it is: htbs has already put your machine's short
-name in place of `laptop`. genkey asks you to choose a master password,
+genkey asks you to choose a master password,
 makes an ssh key for `molo1`, and keeps it in your UniversalKey.
 
 genkey never changes a `Host` block you wrote, so your block of step 2
@@ -123,7 +135,7 @@ pixi run genkey use --name id_ed25519_molo1_laptop --host molo1 --no-test
 `--no-test` skips genkey's ssh test: the GATE answers `tw-connect` only.
 Then run the command of step 4 again. You now get 4b.
 
-### 4b. The GATE does not know your key yet
+### 4b. The GATE does not know your key yet (exit 3)
 
 genkey asks your master password, then htbs prints the registration
 request, I1. To keep it in a file, run the same command again with `>`;
@@ -210,7 +222,8 @@ Read the lines starting with `htbs:`: the last one says why htbs stopped.
 | Exit | Means | What to do |
 |---|---|---|
 | 2 | a problem on your machine | Check NAME (lower-case letters and digits) and `--gate` (a bare alias, step 2). If a UniversalKey exists, give `--email`. If htbs names several `$HOME/.cgs/htbs-<TS>` folders, keep one. If it names genkey, run `pixi install` again |
-| 3 | registration needed | Follow step 4a or 4b, whichever htbs printed |
+| 3 | registration needed | Follow step 4b |
+| 4 | no GATE for your machine | No UniversalKey: step 4a. Without `--gate`, the default GATE needs a key to adminSys-secrets: give `--gate molo1`, or ask the owner for that key |
 | 5 | the GATE did not serve | Check that `molo1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
 
 The full list of cases is in the reference,

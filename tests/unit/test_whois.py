@@ -80,7 +80,7 @@ def test_no_sealed_file_means_no_ukey_and_nothing_else_runs(email):
 
 def test_universal_keys_zero_means_no_ukey():
     runner = FakeRunner(done(WHERE_CRYPT_ONLY))
-    assert Whois.ask(EMAIL, runner) == Whois(False)
+    assert Whois.ask(EMAIL, runner) == Whois(False, (), True)
     assert runner.calls == [WHERE_CALL]
 
 
@@ -346,3 +346,37 @@ def test_all_is_the_frozen_interface():
     for name in whois.__all__:
         assert getattr(whois, name) is not None
     assert GENKEY == "genkey" and WHERE_TIMEOUT == 30.0
+
+
+# --- the KYC: a crypt row is the adminSys-secrets key; kyc asks no password ---
+
+WHERE_UKEY_AND_CRYPT = WHERE_ONE + "crypt\t0f3a.crypt.ukey\t2048\t0600\t2026-12-23 10:15\n"
+
+
+def test_kyc_runs_only_genkey_where_and_finds_the_crypt_key():
+    runner = FakeRunner(done(WHERE_UKEY_AND_CRYPT))
+    assert Whois.kyc(runner) == Whois(True, (), True)
+    assert runner.calls == [WHERE_CALL]
+
+
+def test_kyc_with_no_crypt_row_has_no_secrets_key():
+    runner = FakeRunner(done(WHERE_ONE))
+    assert Whois.kyc(runner) == Whois(True, (), False)
+    assert runner.calls == [WHERE_CALL]
+
+
+def test_a_wallet_line_naming_a_crypt_file_is_not_a_crypt_row():
+    runner = FakeRunner(done(WHERE_ONE + "  0f3a.crypt.ukey\n"))
+    assert Whois.kyc(runner).has_crypt is False
+
+
+def test_keys_refuses_with_no_ukey_and_runs_nothing():
+    runner = FakeRunner()
+    with pytest.raises(WhoisError, match="no UniversalKey"):
+        Whois(False).keys(EMAIL, runner)
+    assert runner.calls == []
+
+
+def test_has_crypt_must_be_a_bool():
+    with pytest.raises(WhoisError, match="has_crypt"):
+        Whois(True, (), "yes")

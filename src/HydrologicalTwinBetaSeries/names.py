@@ -35,6 +35,8 @@ _PROJECT_PATTERN: Final = re.compile(r"[A-Za-z][A-Za-z0-9]*")
 _OWNER_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*@[a-z]+")
 _TAG_PATTERN: Final = re.compile(r"[A-Za-z][A-Za-z0-9._-]*")
 _BRANCH_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+_GATE_NAME_PATTERN: Final = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")  # a host name of adminSys-secrets
+_TRANSFER_PATTERN: Final = re.compile(r"(github|gitlab):[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 _RECORD_KEYS: Final = (
     "name",
@@ -44,6 +46,8 @@ _RECORD_KEYS: Final = (
     "state",
     "default_branch",
     "fallback_branch",
+    "gate",
+    "transfer",
 )
 
 
@@ -64,10 +68,14 @@ def _check(field: str, value: object, pattern: re.Pattern[str], *, empty: bool =
 
 @dataclass(frozen=True)
 class PipelineRecord:
-    """The pipeline record of a project: its name, alias, prefix, owner, release state and branches.
+    """The pipeline record of a project: its name, alias, prefix, owner, release state, branches,
+    default GATE and transfer owner.
 
     ``state`` is the release tag of a Merkle root, written by ``cgitsync release freeze``;
-    ``""`` means no release yet.
+    ``""`` means no release yet. ``gate`` is the GATE htbs asks when X passed none and holds an
+    adminSys-secrets key, as adminSys-secrets names it (``MOLO1``); its ssh alias is its lower
+    case (``molo1``). ``transfer`` is ``provider:owner`` (``github:htas1``): a twin htbs cannot
+    serve from a GATE is sent to ``transfer/PREFIX-NAME``.
 
     Raises:
         TwinNameError: a field that is not a str or breaks its rule.
@@ -80,6 +88,8 @@ class PipelineRecord:
     state: str
     default_branch: str
     fallback_branch: str
+    gate: str
+    transfer: str
 
     def __post_init__(self) -> None:
         _check("name", self.name, _PROJECT_PATTERN)
@@ -89,10 +99,12 @@ class PipelineRecord:
         _check("state", self.state, _TAG_PATTERN, empty=True)
         _check("default_branch", self.default_branch, _BRANCH_PATTERN)
         _check("fallback_branch", self.fallback_branch, _BRANCH_PATTERN)
+        _check("gate", self.gate, _GATE_NAME_PATTERN)
+        _check("transfer", self.transfer, _TRANSFER_PATTERN)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object]) -> "PipelineRecord":
-        """Build a record from exactly the seven keys.
+        """Build a record from exactly the nine keys.
 
         Raises:
             TwinNameError: ``data`` is not a mapping, a key is missing or unknown, or a field is bad.
@@ -141,13 +153,27 @@ class PipelineRecord:
         return cls.from_toml(PIPELINE_TOML if path is None else path)
 
     def to_dict(self) -> dict[str, str]:
-        """The seven fields, in the order of ``.config/pipeline.toml``."""
+        """The nine fields, in the order of ``.config/pipeline.toml``."""
         return {key: getattr(self, key) for key in _RECORD_KEYS}
 
     @property
     def released(self) -> bool:
         """Whether the record names a release tag (``state`` not empty)."""
         return self.state != ""
+
+    @property
+    def gate_alias(self) -> str:
+        """The ssh alias of the default GATE: ``gate`` in lower case (``MOLO1`` gives ``molo1``)."""
+        return self.gate.lower()
+
+    def transfer_repository(self, name: str) -> str:
+        """``transfer/PREFIX-NAME`` (``github:htas1/ht-synthcase``), where a twin goes with no GATE.
+
+        Raises:
+            TwinNameError: ``name`` breaks ``NAME_PATTERN``.
+        """
+        _check("NAME", name, NAME_PATTERN)
+        return f"{self.transfer}/{self.prefix}-{name}"
 
     def branch(self, existing: Collection[str]) -> str:
         """The branch to use among ``existing``: ``default_branch``, else ``fallback_branch``.

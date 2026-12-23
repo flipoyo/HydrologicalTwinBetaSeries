@@ -24,6 +24,8 @@ HTBS = {
     "state": "",
     "default_branch": "HT-BETA",
     "fallback_branch": "main",
+    "gate": "MOLO1",
+    "transfer": "github:htas1",
 }
 KEYS = list(HTBS)
 
@@ -205,6 +207,8 @@ def test_to_dict_keeps_the_order():
         "state",
         "default_branch",
         "fallback_branch",
+        "gate",
+        "transfer",
     ]
 
 
@@ -323,3 +327,30 @@ def test_there_is_no_way_down():
     assert not any(hasattr(state, name) for name in ("previous", "prev", "down", "set"))
     with pytest.raises(dataclasses.FrozenInstanceError):
         state.i = 2  # type: ignore[misc]
+
+
+# --- PipelineRecord: the default GATE and the transfer (the KYC of TwConnect) ---
+
+
+def test_htbs_record_names_molo1_and_htas1():
+    record = PipelineRecord.load()
+    assert (record.prefix, record.gate, record.transfer) == ("ht", "MOLO1", "github:htas1")
+    assert record.gate_alias == "molo1"
+    assert record.transfer_repository("synthcase") == "github:htas1/ht-synthcase"
+
+
+@pytest.mark.parametrize("bad", ["", "molo1", "MOLO-1", "1MOLO"])
+def test_gate_must_be_an_adminsys_host_name(bad):
+    with pytest.raises(TwinNameError, match="gate"):
+        _record(gate=bad)
+
+
+@pytest.mark.parametrize("bad", ["", "htas1", "bitbucket:htas1", "github:", "github:htas1/x"])
+def test_transfer_must_be_provider_and_owner(bad):
+    with pytest.raises(TwinNameError, match="transfer"):
+        _record(transfer=bad)
+
+
+def test_transfer_repository_refuses_a_bad_name():
+    with pytest.raises(TwinNameError):
+        _record().transfer_repository("Bad")

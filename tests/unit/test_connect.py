@@ -30,6 +30,7 @@ from HydrologicalTwinBetaSeries.connect import (
     EXIT_GATE,
     EXIT_REGISTER,
     EXIT_SERVED,
+    EXIT_TRANSFER,
     EXIT_USAGE,
     GATE_ALIAS_PATTERN,
     SSH_TIMEOUT,
@@ -53,6 +54,8 @@ RECORD = PipelineRecord(
     state="",
     default_branch="HT-BETA",
     fallback_branch="main",
+    gate="MOLO1",
+    transfer="github:htas1",
 )
 TWIN = TwinName(RECORD, "synthcase")
 NOW = datetime(2026, 12, 23, 10, 15, 0, tzinfo=timezone.utc)
@@ -75,6 +78,18 @@ WHERE_ONE = (
     "UniversalKeys: 1\n"
     "KIND\tFILE\tSIZE\tMODE\tCHANGED\n"
     "ukey\t0f3a.ukey\t4096\t0600\t2026-12-23 10:15\n"
+)
+WHERE_CRYPT = WHERE_ONE + "crypt\t0f3a.crypt.ukey\t2048\t0600\t2026-12-23 10:15\n"
+
+# The KYC transfers (no GATE asked)
+TRANSFER_NO_UKEY = """\
+# htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
+# The twin is sent to its public repository:
+twin: github:htas1/ht-synthcase
+get it: git clone https://github.com/htas1/ht-synthcase.git
+"""
+TRANSFER_NO_SECRETS = TRANSFER_NO_UKEY.replace(
+    "no UniversalKey on this machine", "no adminSys-secrets key and no --gate"
 )
 
 # TwConnect §5.3, exactly
@@ -106,13 +121,14 @@ LOCAL="$HOME/.cgs/htbs-$TS"
 install -d -m 0700 "$LOCAL" "$LOCAL/.config" "$LOCAL/.cgitsync"
 install -m 0600 /dev/null "$LOCAL/env.toml"
 install -m 0600 /dev/null "$LOCAL/name.cgs"
-# 2. whois: no UniversalKey means no ukey
+# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to github:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
-# 3. no ukey, or a key the GATE refuses: send the registration request to ORX (exit 3)
-# 4. served: the GATE answers I2, one TOML document on stdout
+# 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)
+# 4. no public line, or a key the GATE refuses: send the registration request to ORX (exit 3)
+# 5. served: the GATE answers I2, one TOML document on stdout
 ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
-# 5. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
+# 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
 """
 
 _DROP = object()
@@ -245,10 +261,10 @@ def assert_nothing_written(home):
 def test_public_names_are_the_frozen_ones():
     assert connect.__all__ == [
         "Answer", "AnswerError", "CONNECT_TIMEOUT", "EXIT_GATE", "EXIT_REGISTER", "EXIT_SERVED",
-        "EXIT_USAGE", "GATE_ALIAS_PATTERN", "GateSession", "Refused", "RegistrationRequest",
-        "SSH_TIMEOUT", "TwConnect", "check_state",
+        "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "GateSession", "Refused",
+        "RegistrationRequest", "SSH_TIMEOUT", "TwConnect", "check_state",
     ]
-    assert (EXIT_SERVED, EXIT_USAGE, EXIT_REGISTER, EXIT_GATE) == (0, 2, 3, 5)
+    assert (EXIT_SERVED, EXIT_USAGE, EXIT_REGISTER, EXIT_TRANSFER, EXIT_GATE) == (0, 2, 3, 4, 5)
     assert (SSH_TIMEOUT, CONNECT_TIMEOUT) == (300.0, 15)
     assert issubclass(AnswerError, ValueError)
 
@@ -288,12 +304,36 @@ def test_gate_session_argv_sends_nothing_but_tw_connect_name():
 # -- row 5: registration needed, refused, timed out, unreachable --------------------------------
 
 
-def test_no_ukey_prints_the_genkey_command_and_exits_3_with_no_ssh(home):
-    runner, out = FakeRunner(where=WHERE_NONE), io.StringIO()
-    assert tw_connect(home, runner, out, email=None).run() == EXIT_REGISTER
-    assert out.getvalue() == GENKEY_COMMAND
+@pytest.mark.parametrize("gate", [GATE, None])
+def test_no_ukey_transfers_and_exits_4_with_no_password_and_no_ssh(home, gate):
+    runner, out = FakeRunner(where=WHERE_NONE, ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out, gate=gate, email=None).run() == EXIT_TRANSFER
+    assert out.getvalue() == TRANSFER_NO_UKEY
     assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
     assert_nothing_written(home)
+
+
+def test_a_ukey_with_no_secrets_key_and_no_gate_transfers_and_exits_4(home):
+    runner, out = FakeRunner(ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
+    assert out.getvalue() == TRANSFER_NO_SECRETS
+    assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
+    assert_nothing_written(home)
+
+
+def test_a_secrets_key_and_no_gate_asks_the_default_gate_of_the_record(home):
+    runner, out = FakeRunner(where=WHERE_CRYPT, ssh=served()), io.StringIO()
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
+    assert runner.calls[-1][0] == SSH_ARGV
+    space = LocalSpace.find(home)
+    assert space.read_env()["gate"] == "molo1"
+
+
+def test_a_given_gate_wins_over_the_default_gate(home):
+    ssh = completed(["ssh", "-o", "ConnectTimeout=15", "htb1", "tw-connect", "synthcase"], 255, "", "x")
+    runner = FakeRunner(where=WHERE_CRYPT, ssh=ssh)
+    assert tw_connect(home, runner, io.StringIO(), gate="htb1").run() == EXIT_GATE
+    assert runner.calls[-1][0][3] == "htb1"
 
 
 def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
@@ -615,11 +655,10 @@ def test_a_bad_name_exits_2_and_runs_and_makes_nothing(home, name):
     assert not (home / ".cgs").exists()
 
 
-def test_no_gate_exits_2_with_no_genkey_and_no_ssh(home):
+def test_no_gate_runs_only_the_kyc_and_asks_no_password(home):
     runner, out = FakeRunner(ssh=served()), io.StringIO()
-    assert tw_connect(home, runner, out, gate=None).run() == EXIT_USAGE
-    assert runner.calls == []
-    assert out.getvalue() == ""
+    assert tw_connect(home, runner, out, gate=None).run() == EXIT_TRANSFER
+    assert runner.calls == [(["genkey", "where"], WHERE_TIMEOUT)]
     assert_nothing_written(home)
 
 
@@ -707,7 +746,7 @@ def test_dry_run_with_a_local_space_names_it_and_writes_nothing(tmp_path, monkey
     assert tw_connect(home, runner, out, dry_run=True, email="it's me@example.org").run() == EXIT_SERVED
     lines = out.getvalue().splitlines()
     assert lines[4:6] == ["# 1. the local space", f"LOCAL={shlex.quote(str(root))}"]
-    assert lines[6] == "# 2. whois: no UniversalKey means no ukey"
+    assert lines[6].startswith("# 2. KYC: genkey where lists the ukey and crypt files")
     assert "genkey list --public --email 'it'\"'\"'s me@example.org'" in lines
     assert len(lines) == len(DRY_RUN.splitlines()) - 4
     assert runner.calls == []
@@ -718,7 +757,7 @@ def test_dry_run_with_a_local_space_names_it_and_writes_nothing(tmp_path, monkey
 def test_dry_run_with_no_gate_writes_gate(home):
     out = io.StringIO()
     assert tw_connect(home, FakeRunner(), out, gate=None, email=None, dry_run=True).run() == EXIT_SERVED
-    assert out.getvalue() == DRY_RUN.replace(" molo1 ", " GATE ")
+    assert out.getvalue() == DRY_RUN.replace("=15 molo1 tw-connect", "=15 GATE tw-connect")
     bash_accepts(out.getvalue())
 
 

@@ -20,11 +20,13 @@ _log = logging.getLogger(__name__)
 
 _TW_CONNECT_EPILOG = """\
 examples:
+  pixi run htbs tw-connect synthcase --email me@example.org
   pixi run htbs tw-connect synthcase --gate molo1 --email me@example.org
   pixi run htbs tw-connect synthcase --dry-run
 
 exit codes: 0 served; 2 a problem on this machine (NAME, an option, the local space, genkey);
-3 registration needed; 5 the GATE refused, timed out or answered badly.
+3 registration needed; 4 no GATE for this machine (KYC), the twin is sent to its public
+repository; 5 the GATE refused, timed out or answered badly.
 """
 
 _LOG_FORMAT = "htbs: %(message)s"
@@ -58,7 +60,10 @@ def build_parser() -> argparse.ArgumentParser:
     tw_connect.add_argument(
         "--gate",
         metavar="ALIAS",
-        help="the GATE, a bare Host of ~/.ssh/config; default: the gate kept in env.toml",
+        help=(
+            "the GATE, a bare Host of ~/.ssh/config; default: the gate kept in env.toml, else "
+            "the pipeline record's gate (molo1) when this machine holds an adminSys-secrets key"
+        ),
     )
     tw_connect.add_argument(
         "--email",

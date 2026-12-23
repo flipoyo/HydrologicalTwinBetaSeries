@@ -1,8 +1,10 @@
-"""Whois: whether the person X running htbs has a UniversalKey, and its public lines, as genkey prints them.
+"""Whois, the KYC of X: whether X has a UniversalKey and an adminSys-secrets key, and its public lines.
 
 htbs never opens X's UniversalKey store (``~/.cgs/.ukey/``) and never reads a secret: it asks
 genkey, through a :data:`Runner`, and keeps only what genkey prints on stdout. ``genkey where``
-asks no password; ``genkey list --public --email EMAIL`` has X type the master password into
+asks no password and lists the sealed files of the store by kind: a ``ukey`` row is a
+UniversalKey, a ``crypt`` row (``<uid>.crypt.ukey``) a git-crypt key store, taken as X's access
+key to adminSys-secrets, the repository that knows the GATEs; ``genkey list --public --email EMAIL`` has X type the master password into
 genkey, on the terminal, never into htbs. Nothing here stores the e-mail.
 
 This module imports no other HTBS module.
@@ -37,6 +39,7 @@ PUBLIC_KEY_PATTERN: Final = re.compile(
 
 _UNIVERSAL_KEYS: Final = re.compile(r"UniversalKeys: (\d+)")
 _NONE_YET: Final = "none yet:"
+_CRYPT_ROW: Final = "crypt\t"
 
 
 def run(argv: Sequence[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
@@ -67,24 +70,31 @@ class WhoisError(RuntimeError):
 
 @dataclass(frozen=True)
 class Whois:
-    """What genkey says of X: whether a UniversalKey exists, and the public line of each of its keys.
+    """What genkey says of X: whether a UniversalKey and an adminSys-secrets key exist, and the
+    public line of each key.
 
     Attributes:
         has_ukey: ``genkey where`` counts at least one UniversalKey.
+        has_crypt: ``genkey where`` lists at least one ``crypt`` file (``<uid>.crypt.ukey``), X's
+            access key to adminSys-secrets.
         public_keys: the lines of ``genkey list --public``, each a full OpenSSH public line; empty
             when X has no UniversalKey, or one that holds no key yet.
 
     Raises:
         WhoisError: a public line does not fullmatch :data:`PUBLIC_KEY_PATTERN`, ``public_keys`` is
-            not a tuple of strings, ``has_ukey`` is not a bool, or there are keys with no UniversalKey.
+            not a tuple of strings, ``has_ukey`` or ``has_crypt`` is not a bool, or there are keys
+            with no UniversalKey.
     """
 
     has_ukey: bool
     public_keys: tuple[str, ...] = ()
+    has_crypt: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.has_ukey, bool):
             raise WhoisError(f"has_ukey must be a bool, not {type(self.has_ukey).__name__}")
+        if not isinstance(self.has_crypt, bool):
+            raise WhoisError(f"has_crypt must be a bool, not {type(self.has_crypt).__name__}")
         if not isinstance(self.public_keys, tuple):
             raise WhoisError(f"public_keys must be a tuple, not {type(self.public_keys).__name__}")
         for line in self.public_keys:
@@ -100,11 +110,11 @@ class Whois:
 
     @classmethod
     def ask(cls, email: str | None, runner: Runner = run) -> Whois:
-        """Ask genkey who X is, through ``runner`` and nothing else.
+        """Ask genkey who X is, through ``runner`` and nothing else: :meth:`kyc`, then :meth:`keys`.
 
         1. ``genkey where`` (timeout :data:`WHERE_TIMEOUT`). Its ``UniversalKeys: N`` line gives the
            count; with no such line (genkey's ``none yet: no sealed file here. ...``) it is 0. Zero
-           returns ``Whois(False)`` and runs nothing more.
+           returns ``Whois(False)`` and runs nothing more. A ``crypt`` row sets ``has_crypt``.
         2. A UniversalKey and no ``email``: :class:`WhoisError`.
         3. ``genkey list --public --email EMAIL``, with no timeout, since X types the master password.
            Each non-blank stdout line, stripped, is a public line.
@@ -113,19 +123,39 @@ class Whois:
             WhoisError: genkey is missing, timed out or exited non-zero; a UniversalKey exists and
                 ``email`` is ``None``; or genkey printed a bad public line.
         """
+        found = cls.kyc(runner)
+        return found.keys(email, runner) if found.has_ukey else found
+
+    @classmethod
+    def kyc(cls, runner: Runner = run) -> Whois:
+        """The KYC of X, with no password: ``genkey where`` alone; ``public_keys`` stays empty.
+
+        Raises:
+            WhoisError: genkey is missing, timed out or exited non-zero.
+        """
         where = cls._genkey(runner, ["where"], WHERE_TIMEOUT)
         count = cls._ukey_count(where.stdout)
-        _log.info("genkey where: %d UniversalKey(s)", count)
-        if count == 0:
-            return cls(False)
+        crypt = cls._has_crypt(where.stdout)
+        _log.info("genkey where: %d UniversalKey(s), adminSys-secrets key: %s", count, "yes" if crypt else "no")
+        return cls(count > 0, (), crypt)
+
+    def keys(self, email: str | None, runner: Runner = run) -> Whois:
+        """This KYC with the public lines of ``genkey list --public --email EMAIL``.
+
+        Raises:
+            WhoisError: X has no UniversalKey, ``email`` is ``None``, genkey failed, or genkey
+                printed a bad public line.
+        """
+        if not self.has_ukey:
+            raise WhoisError("no UniversalKey: genkey has no public line to list")
         if email is None:
             raise WhoisError(
                 "a UniversalKey exists: give --email EMAIL, the e-mail of your UniversalKey, "
                 "so that genkey lists its public lines")
-        listed = cls._genkey(runner, ["list", "--public", "--email", email], None)
+        listed = self._genkey(runner, ["list", "--public", "--email", email], None)
         lines = tuple(line.strip() for line in listed.stdout.splitlines() if line.strip())
         _log.info("genkey list --public: %d public line(s)", len(lines))
-        return cls(True, lines)
+        return Whois(True, lines, self.has_crypt)
 
     @staticmethod
     def _genkey(runner: Runner, args: list[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
@@ -144,6 +174,11 @@ class Whois:
             _log.error("%s failed, exit %d", command, done.returncode)
             raise WhoisError(f"{command} failed (exit {done.returncode}): {detail}")
         return done
+
+    @staticmethod
+    def _has_crypt(stdout: str) -> bool:
+        """Whether a row of the ``genkey where`` table has the kind ``crypt``."""
+        return any(line.startswith(_CRYPT_ROW) for line in (stdout or "").splitlines())
 
     @staticmethod
     def _ukey_count(stdout: str) -> int:

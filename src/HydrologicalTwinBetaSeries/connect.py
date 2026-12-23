@@ -11,6 +11,12 @@ this module imports without it: every stored hash of the STATE must recompute, a
 ``gittree_root`` must equal the answer's ``merkle_root``. A bad I2 or a bad Merkle root exits
 :data:`EXIT_GATE` and writes nothing of the answer in the local space.
 
+Before any GATE, htbs runs a KYC (Know Your Consumer): genkey says whether X has a UniversalKey
+and an adminSys-secrets key (a ``crypt`` file). With no UniversalKey, or with no GATE known (no
+``--gate``, none kept in ``env.toml``, and no adminSys-secrets key to reach the default GATE of the
+pipeline record), htbs asks no GATE: it sends the twin to its public repository,
+``transfer/PREFIX-NAME``, and exits :data:`EXIT_TRANSFER`.
+
 Only the product goes to stdout (the dry-run script, the genkey command, the request I1, the served
 summary); every operational event is logged.
 """
@@ -42,6 +48,7 @@ __all__ = [
     "EXIT_GATE",
     "EXIT_REGISTER",
     "EXIT_SERVED",
+    "EXIT_TRANSFER",
     "EXIT_USAGE",
     "GATE_ALIAS_PATTERN",
     "GateSession",
@@ -62,6 +69,10 @@ EXIT_USAGE: Final = 2
 
 EXIT_REGISTER: Final = 3
 """Exit code: registration needed (no ukey, or a key the GATE does not know)."""
+
+EXIT_TRANSFER: Final = 4
+"""Exit code: no GATE for X (KYC: no ukey, or no adminSys-secrets key and no GATE given); the
+twin is sent to its public repository."""
 
 EXIT_GATE: Final = 5
 """Exit code: the GATE refused, timed out, or answered badly (a bad I2 or a bad Merkle root)."""
@@ -111,6 +122,20 @@ _I2_ORDER: Final = (
 )
 
 _REASONS: Final = ("unknown-key", "refused", "timeout", "unreachable")
+_CLONE_BASES: Final = {"github": "https://github.com/", "gitlab": "https://gitlab.com/"}
+
+
+def _render_transfer(twin: TwinName, repository: str, reason: str) -> str:
+    """The product of a transfer: why no GATE is asked, the public repository, how to get it."""
+    provider, _, path = repository.partition(":")
+    lines = [
+        f"# htbs tw-connect {twin.name}: KYC: {reason}, so no GATE is asked.\n",
+        "# The twin is sent to its public repository:\n",
+        f"twin: {repository}\n",
+    ]
+    if provider in _CLONE_BASES:
+        lines.append(f"get it: git clone {_CLONE_BASES[provider]}{path}.git\n")
+    return "".join(lines)
 
 
 class AnswerError(ValueError):
@@ -453,10 +478,12 @@ class TwConnect:
         """Run ``tw-connect`` and return one of the four ``EXIT_`` codes; never raises for its cases.
 
         1. the twin (2 when NAME or the record is bad); 2. ``--dry-run``: print :meth:`script` and
-        return 0, running and writing nothing; 3. the local space (2); 4. the GATE alias (2);
-        5. whois (2; no public line: the genkey command, 3); 6. the GATE (a bad answer: 5; a key
-        it does not know: I1, 3; refused, timed out, unreachable: 5); 7. the STATE check (5,
-        nothing written); 8. the served write (2), then the summary, 0.
+        return 0, running and writing nothing; 3. the local space (2); 4. the GATE given, ``--gate``
+        or ``env.toml`` (2 when bad); 5. the KYC, ``genkey where`` (2; no UniversalKey: transfer, 4;
+        no GATE given: the record's GATE with an adminSys-secrets key, else transfer, 4); 6. whois,
+        ``genkey list`` (2; no public line: the genkey command, 3); 7. the GATE (a bad answer: 5; a key
+        it does not know: I1, 3; refused, timed out, unreachable: 5); 8. the STATE check (5,
+        nothing written); 9. the served write (2), then the summary, 0.
         """
         _log.info("tw-connect %s: start", self.name)
         # 1. the twin
@@ -469,7 +496,7 @@ class TwConnect:
 
         # 2. --dry-run: nothing runs, nothing is written, not even the local space
         if self.dry_run:
-            return self._dry_run(home)
+            return self._dry_run(home, record)
 
         # 3. the local space
         try:
@@ -477,18 +504,29 @@ class TwConnect:
         except (LocalSpaceError, OSError) as exc:
             return self._stop(EXIT_USAGE, f"the local space: {exc}")
 
-        # 4. the GATE alias
+        # 4. the GATE given: --gate, else env.toml; a bad one stops before anything runs
         try:
             gate = self._gate(space)
         except (LocalSpaceError, ValueError) as exc:
             return self._stop(EXIT_USAGE, str(exc))
+
+        # 5. KYC, no password: no UniversalKey, or no GATE known, and the twin is transferred
+        try:
+            kyc = Whois.kyc(self.runner)
+        except WhoisError as exc:
+            return self._stop(EXIT_USAGE, f"genkey: {exc}")
+        if not kyc.has_ukey:
+            return self._transfer(twin, record, "no UniversalKey on this machine")
+        if gate is None and kyc.has_crypt:
+            gate = record.gate_alias
+            _log.info("GATE: the default of the pipeline record, %s (adminSys-secrets key found)", record.gate)
         if gate is None:
-            return self._stop(EXIT_USAGE, "no GATE alias: give --gate ALIAS, a Host of ~/.ssh/config")
+            return self._transfer(twin, record, "no adminSys-secrets key and no --gate")
         _log.info("GATE: %s", gate)
 
-        # 5. whois(X)
+        # 6. whois(X): the public lines, the master password typed into genkey
         try:
-            whois = Whois.ask(self.email, self.runner)
+            whois = kyc.keys(self.email, self.runner)
         except WhoisError as exc:
             return self._stop(EXIT_USAGE, f"genkey: {exc}")
         host = self._host()
@@ -496,7 +534,7 @@ class TwConnect:
             self._print(RegistrationRequest(twin, gate, host, self.email).render())
             return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
 
-        # 6. ask the GATE
+        # 7. ask the GATE
         try:
             answer = GateSession(gate, self.runner).tw_connect(twin)
         except AnswerError as exc:
@@ -508,13 +546,13 @@ class TwConnect:
                 return self._stop(EXIT_REGISTER, "the GATE does not know the key: request I1 printed")
             return self._stop(answer.exit_code, f"the GATE {gate}: {answer.reason}: {answer.detail}")
 
-        # 7. the Merkle root of STATE
+        # 8. the Merkle root of STATE
         try:
             self.checker(answer.gts, answer.merkle_root)
         except AnswerError as exc:
             return self._stop(EXIT_GATE, f"bad STATE, nothing written: {exc}")
 
-        # 8. the served write, all or nothing
+        # 9. the served write, all or nothing
         try:
             cgs = LocalSpace.render_cgs(
                 answer.parts,
@@ -543,11 +581,12 @@ class TwConnect:
         _log.info("tw-connect %s: served %s in %s", self.name, answer.twx, space.root)
         return EXIT_SERVED
 
-    def script(self, space: LocalSpace | None, gate: str | None) -> str:
+    def script(self, space: LocalSpace | None, gate: str | None, record: PipelineRecord | None = None) -> str:
         """The dry-run text: each step of ``tw-connect`` as plain bash (TwConnect §5.4).
 
         With a local space found, its root replaces the lines that make one; with no gate,
-        ``GATE`` stands for it; with no e-mail, ``EMAIL``.
+        ``GATE`` stands for it; with no e-mail, ``EMAIL``. The transfer repository and the default
+        GATE come from ``record``, else ``self.record``, else HTBS's own pipeline record.
 
         Raises:
             TwinNameError: NAME breaks ``NAME_PATTERN``.
@@ -559,6 +598,10 @@ class TwConnect:
             raise ValueError(f"GATE {gate!r} is not a bare ssh alias")
         name = self.name
         email = "EMAIL" if self.email is None else shlex.quote(self.email)
+        if record is None:
+            record = self.record if self.record is not None else PipelineRecord.load()
+        transfer = record.transfer_repository(name)
+        default = record.gate_alias
         if space is None:
             local = (
                 "TS=$(date -u +%Y%m%d%H%M%S)\n"
@@ -576,19 +619,22 @@ class TwConnect:
             "set -euo pipefail\n"
             "# 1. the local space\n"
             f"{local}"
-            "# 2. whois: no UniversalKey means no ukey\n"
+            "# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, "
+            f"transfer to {transfer} (exit 4)\n"
             "genkey where\n"
             f"genkey list --public --email {email}\n"
-            "# 3. no ukey, or a key the GATE refuses: send the registration request to ORX (exit 3)\n"
-            "# 4. served: the GATE answers I2, one TOML document on stdout\n"
+            f"# 3. the GATE: --gate, else env.toml, else {default} with an adminSys-secrets key (crypt), "
+            "else transfer (exit 4)\n"
+            "# 4. no public line, or a key the GATE refuses: send the registration request to ORX (exit 3)\n"
+            "# 5. served: the GATE answers I2, one TOML document on stdout\n"
             f"ssh -o ConnectTimeout={CONNECT_TIMEOUT} {gate or 'GATE'} tw-connect {name}\n"
-            "# 5. check the Merkle root of STATE, then write .cgitsync/STATE (0400), "
+            "# 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), "
             'name.cgs and env.toml in "$LOCAL"\n'
         )
 
     # -- the steps ----------------------------------------------------------------------------
 
-    def _dry_run(self, home: Path) -> int:
+    def _dry_run(self, home: Path, record: PipelineRecord | None = None) -> int:
         """Step 2: find the local space (make nothing), name the gate, print the script."""
         try:
             space = LocalSpace.find(home)
@@ -596,7 +642,7 @@ class TwConnect:
             return self._stop(EXIT_USAGE, f"the local space: {exc}")
         try:
             gate = self._gate(space)
-            text = self.script(space, gate)
+            text = self.script(space, gate, record)
         except (LocalSpaceError, ValueError) as exc:
             return self._stop(EXIT_USAGE, str(exc))
         self._print(text)
@@ -604,7 +650,8 @@ class TwConnect:
         return EXIT_SERVED
 
     def _gate(self, space: LocalSpace | None) -> str | None:
-        """``--gate``, else the ``gate`` kept in ``env.toml``, else None.
+        """``--gate``, else the ``gate`` kept in ``env.toml``, else None (the KYC may then give
+        the pipeline record's GATE).
 
         Raises:
             LocalSpaceError: ``env.toml`` is not TOML or cannot be read.
@@ -622,6 +669,12 @@ class TwConnect:
                 f"GATE {gate!r} from {source} is not a bare ssh alias ({GATE_ALIAS_PATTERN.pattern})"
             )
         return gate
+
+    def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str) -> int:
+        """Print the transfer of ``twin`` to its public repository, and return :data:`EXIT_TRANSFER`."""
+        repository = record.transfer_repository(twin.name)
+        self._print(_render_transfer(twin, repository, reason))
+        return self._stop(EXIT_TRANSFER, f"{reason}: transferred to {repository}")
 
     def _host(self) -> str:
         """X's short host name."""
@@ -646,6 +699,6 @@ class TwConnect:
 
     def _stop(self, code: int, message: str) -> int:
         """Log why ``tw-connect`` stops with ``code``, and return it."""
-        level = logging.INFO if code == EXIT_REGISTER else logging.ERROR
+        level = logging.INFO if code in (EXIT_REGISTER, EXIT_TRANSFER) else logging.ERROR
         _log.log(level, "tw-connect %s: exit %d: %s", self.name, code, message)
         return code

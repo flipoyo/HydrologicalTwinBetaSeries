@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.4.0
+# HydrologicalTwinBetaSeries v0.4.1
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -62,11 +62,12 @@ A twin lives on a GATE, a host you reach by ssh. You ask it for a twin by
 its name, from the HTBS clone:
 
 ```bash
-pixi run htbs tw-connect NAME --gate ALIAS [--email EMAIL]
+pixi run htbs tw-connect NAME [--gate ALIAS] [--email EMAIL]
 ```
 
 `ALIAS` is the `Host` name of the GATE in your own `~/.ssh/config`, never
-an address. `--email` is the e-mail of your UniversalKey, the store where
+an address. Without `--gate`, htbs asks `molo1`, the default GATE of the
+demo, if your machine holds a key to adminSys-secrets. `--email` is the e-mail of your UniversalKey, the store where
 genkey keeps your ssh keys; htbs passes it to genkey and never stores it.
 Add `--dry-run` to see each step as plain bash, with nothing run and
 nothing written:
@@ -75,10 +76,14 @@ nothing written:
 pixi run htbs tw-connect synthcase --gate molo1 --dry-run
 ```
 
-You get one of three answers:
+htbs first checks who you are (KYC), through genkey and with no password.
+You get one of four answers:
 
-- **Registration needed (exit 3).** With no UniversalKey, htbs prints the
-  genkey command that makes one. With a key the GATE does not know yet, it
+- **Transferred (exit 4).** With no UniversalKey, or with no GATE known
+  for your machine, htbs asks no GATE and names the twin's public
+  repository, `github:htas1/ht-NAME`, with its `git clone` line.
+- **Registration needed (exit 3).** With a UniversalKey that holds no key,
+  htbs prints the genkey command that makes one. With a key the GATE does not know yet, it
   prints a registration request: send it, as it is, to ORX, the operator
   of the GATE, then run the same command again.
 - **Refused (exit 5).** The GATE refused, did not answer in time, or sent

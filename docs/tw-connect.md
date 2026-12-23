@@ -59,6 +59,10 @@ record also gives the branches the GATE may serve (`default_branch`
 `HT-BETA`, else `fallback_branch` `main`). Its field `state` is the release
 tag of a Merkle root, written by `cgitsync release freeze`, and it leads
 straight to a GitTree State. It is empty (`""`) until the first release.
+Its field `gate` (`MOLO1`) is the GATE asked by default, named as
+adminSys-secrets names its hosts; its ssh alias is its lower case, `molo1`.
+Its field `transfer` (`github:htas1`) is where a twin goes when htbs asks no
+GATE: `transfer/PREFIX-NAME`, `github:htas1/ht-synthcase`.
 
 **`i` only grows.** It counts every `.gts` emitted for the twin, whatever
 the branch. The GATE keeps it. htbs reads `i` from the answer and never
@@ -88,18 +92,25 @@ the help; `htbs` alone prints the help and exits 2.
 1. **The twin.** Read the pipeline record, and check NAME.
 2. **`--dry-run`** stops here: print the script (§9), exit 0.
 3. **The local space.** Find `$HOME/.cgs/htbs-<TS>/`, or make it (§5).
-4. **The GATE alias.** `--gate`, else the `gate` of `env.toml`.
-5. **Who X is.** Run `genkey where`. With no UniversalKey, print the genkey
-   command and exit 3. Otherwise run
-   `genkey list --public --email EMAIL`: X types the master password into
-   genkey, never into htbs. No public line also prints the genkey command
-   and exits 3.
-6. **Ask the GATE.** Run `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME`
+4. **The GATE given.** `--gate`, else the `gate` of `env.toml`. A bad one
+   exits 2 before anything runs.
+5. **The KYC (Know Your Consumer).** Run `genkey where`, which asks no
+   password. Its `ukey` rows are UniversalKeys, its `crypt` rows
+   (`<uid>.crypt.ukey`) the key to adminSys-secrets, the repository that
+   knows the GATEs.
+   - No UniversalKey: no GATE is asked. htbs prints the transfer (§6) and
+     exits 4.
+   - No GATE given: with a `crypt` key, htbs asks the record's GATE,
+     `molo1`; without one, it prints the transfer and exits 4.
+6. **Who X is.** Run `genkey list --public --email EMAIL`: X types the
+   master password into genkey, never into htbs. No public line prints the
+   genkey command and exits 3.
+7. **Ask the GATE.** Run `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME`
    and wait at most 300 seconds. A key the GATE does not know prints the
    request I1 (§6) and exits 3.
-7. **Check the answer** I2 (§7), then the Merkle root of its STATE (§8).
+8. **Check the answer** I2 (§7), then the Merkle root of its STATE (§8).
    Any failure exits 5 and writes nothing of the answer.
-8. **Write the answer**, all or nothing, and print the summary (§8).
+9. **Write the answer**, all or nothing, and print the summary (§8).
 
 ## 4. Exit codes
 
@@ -107,7 +118,8 @@ the help; `htbs` alone prints the help and exits 2.
 |---|---|---|
 | 0 | served | the answer is written; or `--dry-run` printed its script |
 | 2 | a problem on X | a bad NAME or option; the pipeline record cannot be read; no GATE alias, or one that is not a bare alias; several local spaces, a local space not 0700, an `env.toml` that is not TOML; genkey missing, failing or timing out (`genkey where`: 30 s); a UniversalKey and no `--email`; a STATE already in the local space with other bytes; a failed write |
-| 3 | registration needed | no UniversalKey, or one with no key: the genkey command is printed. A key the GATE does not know (ssh exits 255 with `Permission denied`): the request I1 is printed |
+| 3 | registration needed | a UniversalKey with no key: the genkey command is printed. A key the GATE does not know (ssh exits 255 with `Permission denied`): the request I1 is printed |
+| 4 | transferred | no GATE for X: no UniversalKey, or no adminSys-secrets key and no GATE given. The public repository of the twin is printed, and nothing is written |
 | 5 | the GATE did not serve | asys refused (ssh exits non-zero, not 255); the GATE is unreachable or ssh is missing; no answer in 300 s; a bad answer I2; a STATE that fails the Merkle check |
 
 ## 5. The places
@@ -187,11 +199,24 @@ htbs writes nothing on the GATE. The answer names two places there:
 - `host_ts`, `htbs-<TS>` (`htbs-20261223101500`): the GATE's own HTBS
   space, which the `.local` part names (`molo1:htbs-20261223101500/ht-synthcase`).
 
-## 6. The registration request I1, and the genkey command
+## 6. The transfer, the registration request I1, and the genkey command
 
-Both are printed on stdout, with exit 3.
+**The transfer**, with exit 4. htbs asks no GATE and names the twin's
+public repository, `transfer/PREFIX-NAME` of the pipeline record:
 
-**No UniversalKey** (or one with no key). htbs prints the command that
+```bash
+# htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
+# The twin is sent to its public repository:
+twin: github:htas1/ht-synthcase
+get it: git clone https://github.com/htas1/ht-synthcase.git
+```
+
+With a UniversalKey, no adminSys-secrets key and no GATE given, the first
+line reads `no adminSys-secrets key and no --gate`.
+
+The two others are printed with exit 3.
+
+**A UniversalKey with no key.** htbs prints the command that
 makes one. `EMAIL` is replaced by `--email` when it is given, and the last
 word is X's short host name:
 
@@ -282,13 +307,14 @@ LOCAL="$HOME/.cgs/htbs-$TS"
 install -d -m 0700 "$LOCAL" "$LOCAL/.config" "$LOCAL/.cgitsync"
 install -m 0600 /dev/null "$LOCAL/env.toml"
 install -m 0600 /dev/null "$LOCAL/name.cgs"
-# 2. whois: no UniversalKey means no ukey
+# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to github:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
-# 3. no ukey, or a key the GATE refuses: send the registration request to ORX (exit 3)
-# 4. served: the GATE answers I2, one TOML document on stdout
+# 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)
+# 4. no public line, or a key the GATE refuses: send the registration request to ORX (exit 3)
+# 5. served: the GATE answers I2, one TOML document on stdout
 ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
-# 5. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
+# 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
 ```
 
 When a local space exists, the five lines under `# 1.` become one,
@@ -317,7 +343,7 @@ genkey create --universal --email you@example.org --server molo1 --host laptop
 ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
 ```
 
-Step 5 has no bash line: the dry run leaves it as a comment. By hand, it
+Step 6 has no bash line: the dry run leaves it as a comment. By hand, it
 means checking the answer against §7, checking the Merkle root of its
 `gts` as §8 says, then writing the `gts` text to `$LOCAL/.cgitsync/<state>`
 with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
@@ -326,8 +352,9 @@ with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
 
 - It never runs asys, and never runs cgitsync, on X or on the GATE. It runs
   two programs, genkey and ssh, never through a shell.
-- It never opens `~/.cgs/.ukey/` and never reads a secret. X's public lines
-  come through genkey, and the master password is typed into genkey.
+- It never opens `~/.cgs/.ukey/` and never reads a secret. The KYC, X's
+  public lines and the adminSys-secrets key all come through genkey, and the
+  master password is typed into genkey. htbs never reads adminSys-secrets.
 - It never stores the e-mail.
 - It sends the GATE nothing but `tw-connect NAME`, and the GATE is a bare
   ssh alias, never an address.

@@ -401,8 +401,8 @@ packages:
   requires_python: '>=3.11'
 - pypi: ./
   name: hydrologicaltwinbetaseries
-  version: 0.4.0
-  sha256: 8a9b1e91378faa77ef0b0c19d67a9baddfbf8a0277cda5e66e82fb4607937916
+  version: 0.4.1
+  sha256: 6ac54a8d9f4fa651232a296ed5239864b40c6b5ce33eefbc9b4ae31eaf5cc30e
   requires_dist:
   - pytest>=8,<9 ; extra == 'dev'
   - ruff>=0.12,<1 ; extra == 'dev'

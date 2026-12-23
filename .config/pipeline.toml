@@ -7,3 +7,7 @@ owner = "flipoyo@github"
 state = ""
 default_branch = "HT-BETA"
 fallback_branch = "main"
+# gate: the GATE asked by default (the demo), named as in adminSys-secrets; its ssh alias is its lower case.
+gate = "MOLO1"
+# transfer: provider:owner of the public twins; no GATE for X sends the twin to transfer/PREFIX-NAME.
+transfer = "github:htas1"

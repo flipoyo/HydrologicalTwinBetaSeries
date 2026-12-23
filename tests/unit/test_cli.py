@@ -12,11 +12,13 @@ from HydrologicalTwinBetaSeries import cli
 
 EPILOG = """\
 examples:
+  pixi run htbs tw-connect synthcase --email me@example.org
   pixi run htbs tw-connect synthcase --gate molo1 --email me@example.org
   pixi run htbs tw-connect synthcase --dry-run
 
 exit codes: 0 served; 2 a problem on this machine (NAME, an option, the local space, genkey);
-3 registration needed; 5 the GATE refused, timed out or answered badly.
+3 registration needed; 4 no GATE for this machine (KYC), the twin is sent to its public
+repository; 5 the GATE refused, timed out or answered badly.
 """
 
 
