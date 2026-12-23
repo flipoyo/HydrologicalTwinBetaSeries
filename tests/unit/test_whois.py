@@ -15,6 +15,7 @@ from HydrologicalTwinBetaSeries.whois import (
     WHERE_TIMEOUT,
     Whois,
     WhoisError,
+    redact,
     run,
 )
 
@@ -342,7 +343,7 @@ def test_whois_imports_no_other_htbs_module_and_no_file_api():
 
 def test_all_is_the_frozen_interface():
     assert sorted(whois.__all__) == sorted(
-        ["GENKEY", "PUBLIC_KEY_PATTERN", "Runner", "WHERE_TIMEOUT", "Whois", "WhoisError", "run"])
+        ["GENKEY", "PUBLIC_KEY_PATTERN", "Runner", "WHERE_TIMEOUT", "Whois", "WhoisError", "redact", "run"])
     for name in whois.__all__:
         assert getattr(whois, name) is not None
     assert GENKEY == "genkey" and WHERE_TIMEOUT == 30.0
@@ -380,3 +381,22 @@ def test_keys_refuses_with_no_ukey_and_runs_nothing():
 def test_has_crypt_must_be_a_bool():
     with pytest.raises(WhoisError, match="has_crypt"):
         Whois(True, (), "yes")
+
+
+# --- what htbs never reveals: a uid, an address ---
+
+UID = "6d9afabf9285507daa7520f55475b4b4f24355afb101792548d00c1095f331f4"
+
+
+def test_redact_hides_a_uid_and_an_ipv4_address():
+    text = f"genkey: no UniversalKey: /home/x/.cgs/.ukey/{UID}.ukey does not exist; host 141.95.64.239"
+    assert redact(text) == "genkey: no UniversalKey: /home/x/.cgs/.ukey/<uid>.ukey does not exist; host <address>"
+
+
+def test_a_failed_genkey_never_reveals_the_uid():
+    stderr = f"genkey: no UniversalKey for this e-mail and master password: ~/.cgs/.ukey/{UID}.ukey does not exist"
+    runner = FakeRunner(done(WHERE_ONE), done("", 1, stderr))
+    with pytest.raises(WhoisError) as info:
+        Whois.ask(EMAIL, runner)
+    assert UID not in str(info.value)
+    assert "<uid>.ukey" in str(info.value)

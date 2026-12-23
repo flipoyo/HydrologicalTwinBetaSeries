@@ -199,7 +199,7 @@ Read the lines starting with `htbs:`: the last one says why htbs stopped.
 | 2 | a problem on your machine | Check NAME (lower-case letters and digits). If htbs names several `$HOME/.cgs/htbs-<TS>` folders, keep one. If the clone or `cgitsync bootstrap` failed, htbs prints the command to run by hand. If it names genkey, run `pixi install` again |
 | 3 | registration needed | Step 3b: the copy of your key failed or the GATE still refuses it; send ORX the request |
 | 4 | the public twin | Step 3a. To be served, answer `Y` to the key |
-| 5 | the GATE did not serve | Check that `MOLO1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
+| 5 | the GATE did not serve | If htbs says your `~/.ssh/config` names the GATE `molo1`, write that block `Host MOLO1`: GATE names are in capitals. Otherwise check that `MOLO1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
 
 The full list of cases is in the reference,
 [docs/tw-connect.md](../docs/tw-connect.md) §4.

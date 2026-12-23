@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, TextIO
 
-__all__ = ["Prompter", "create_ukey", "identity_public", "is_interactive"]
+__all__ = ["Prompter", "create_ukey", "identity_public", "is_interactive", "lower_host_block"]
 
 _log = logging.getLogger(__name__)
 
@@ -87,6 +87,23 @@ def identity_public(gate: str, ssh_dir: Path | str | None = None) -> Path | None
         if public.is_file():
             return public
     return None
+
+
+def lower_host_block(gate: str, ssh_dir: Path | str | None = None) -> bool:
+    """Whether ``~/.ssh/config`` has a ``Host`` block for ``gate`` in lower case (``Host molo1``) and
+    none in capitals (``Host MOLO1``). ssh matches a ``Host`` pattern with the case it is written in,
+    so ``ssh MOLO1`` never uses a ``Host molo1`` block. Only the ``Host`` lines are read."""
+    base = Path(ssh_dir) if ssh_dir is not None else Path.home() / ".ssh"
+    try:
+        lines = (base / "config").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    names: set[str] = set()
+    for line in lines:
+        words = line.split()
+        if len(words) >= 2 and words[0].lower() == "host":
+            names.update(words[1:])
+    return gate not in names and gate.lower() in names
 
 
 def create_ukey(

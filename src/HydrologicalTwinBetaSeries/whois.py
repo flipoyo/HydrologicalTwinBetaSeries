@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
-__all__ = ["GENKEY", "PUBLIC_KEY_PATTERN", "Runner", "WHERE_TIMEOUT", "Whois", "WhoisError", "run"]
+__all__ = ["GENKEY", "PUBLIC_KEY_PATTERN", "Runner", "WHERE_TIMEOUT", "Whois", "WhoisError", "redact", "run"]
 
 _log = logging.getLogger(__name__)
 
@@ -40,6 +40,16 @@ PUBLIC_KEY_PATTERN: Final = re.compile(
 _UNIVERSAL_KEYS: Final = re.compile(r"UniversalKeys: (\d+)")
 _NONE_YET: Final = "none yet:"
 _CRYPT_ROW: Final = "crypt\t"
+_UID: Final = re.compile(r"\b[0-9a-f]{32,}\b")
+_IPV4: Final = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
+
+def redact(text: str) -> str:
+    """``text`` that another program printed, with what htbs never reveals hidden: a uid (32 or more
+    hexadecimal digits, the name of a sealed file ``<uid>.ukey``) becomes ``<uid>``, an IPv4
+    address becomes ``<address>``. Only for what comes from outside: htbs's own texts keep their
+    hashes, such as a Merkle root."""
+    return _IPV4.sub("<address>", _UID.sub("<uid>", text or ""))
 
 
 def run(argv: Sequence[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
@@ -170,7 +180,7 @@ class Whois:
         except OSError as exc:
             raise WhoisError(f"{command} could not run: {exc}") from None
         if done.returncode != 0:
-            detail = (done.stderr or "").strip() or f"exit {done.returncode}"
+            detail = redact((done.stderr or "").strip()) or f"exit {done.returncode}"
             _log.error("%s failed, exit %d", command, done.returncode)
             raise WhoisError(f"{command} failed (exit {done.returncode}): {detail}")
         return done

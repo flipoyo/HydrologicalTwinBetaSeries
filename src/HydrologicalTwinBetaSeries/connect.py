@@ -38,10 +38,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, Literal, TextIO
 
-from .interactive import Prompter, create_ukey, identity_public
+from .interactive import Prompter, create_ukey, identity_public, lower_host_block
 from .local import LOCAL_PATTERN, CgsParts, LocalSpace, LocalSpaceError
 from .names import NAME_PATTERN, PipelineRecord, TwinName, TwinNameError, TwinState
-from .whois import Runner, Whois, WhoisError, run
+from .whois import Runner, Whois, WhoisError, redact, run
 
 __all__ = [
     "Answer",
@@ -463,7 +463,7 @@ class GateSession:
             return self._refused("unreachable", "ssh not found")
         except OSError as exc:
             return self._refused("unreachable", f"ssh could not run: {exc}")
-        stderr = (done.stderr or "").strip()
+        stderr = redact((done.stderr or "").strip())
         if done.returncode == _SSH_FAILURE and _PERMISSION_DENIED in stderr:
             return self._refused("unknown-key", stderr)
         if done.returncode == _SSH_FAILURE:
@@ -492,7 +492,6 @@ class RegistrationRequest:
     host: str
     email: str | None = None
     public_keys: tuple[str, ...] = ()
-    address: str | None = None
     login: str | None = None
 
     def __post_init__(self) -> None:
@@ -519,7 +518,6 @@ class RegistrationRequest:
                 f"# Make one, then run htbs tw-connect {name} again:\n"
                 f"genkey create --universal --email {email} "
                 f"--server {shlex.quote(gate)}"
-                + (f" --address {shlex.quote(self.address)}" if self.address else "")
                 + (f" --user {shlex.quote(self.login)}" if self.login else "")
                 + f" --host {shlex.quote(self.host)}\n"
             )
@@ -566,6 +564,7 @@ class TwConnect:
     ukey_maker: Callable[..., int] = create_ukey
     login: str | None = None
     identity: Callable[[str], Path | None] = identity_public
+    lower_host: Callable[[str], bool] = lower_host_block
 
     def run(self) -> int:
         """Run ``tw-connect`` and return one of the four ``EXIT_`` codes; never raises for its cases.
@@ -617,9 +616,7 @@ class TwConnect:
             # a private twin and no ukey: ukey create
             if self.prompter is None:  # nobody to ask: the command is printed, exit 3
                 self._print(_UKEY_CREATE)
-                self._print(RegistrationRequest(
-                        twin, gate or record.gate_alias, self._host(), email, (), record.gate_address, self._login()
-                    ).render())
+                self._print(RegistrationRequest(twin, gate or record.gate_alias, self._host(), email, (), self._login()).render())
                 return self._stop(EXIT_REGISTER, "private twin, no UniversalKey: ukey create")
             made = self._present_ukey(kyc, gate, email, record)
             if isinstance(made, int):
@@ -647,7 +644,7 @@ class TwConnect:
             return self._stop(EXIT_USAGE, f"genkey: {exc}")
         host = self._host()
         if whois.public_key is None:
-            self._print(RegistrationRequest(twin, gate, host, email, (), record.gate_address, self._login()).render())
+            self._print(RegistrationRequest(twin, gate, host, email, (), self._login()).render())
             return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
 
         # 7. ask the GATE
@@ -667,9 +664,14 @@ class TwConnect:
                 return self._stop(EXIT_GATE, f"bad answer: {exc}")
         if isinstance(answer, Refused):
             if answer.reason == "unknown-key":
-                request = RegistrationRequest(twin, gate, host, email, whois.public_keys, record.gate_address, self._login())
+                request = RegistrationRequest(twin, gate, host, email, whois.public_keys, self._login())
                 self._print(request.render())
                 return self._stop(EXIT_REGISTER, "the GATE does not know the key: request I1 printed")
+            if answer.reason == "unreachable" and self.lower_host(gate):
+                self._print(
+                    f"# Your ~/.ssh/config names the GATE {gate.lower()}: GATE names are in capitals.\n"
+                    f"# Write its block as  Host {gate}  and run htbs tw-connect {twin.name} again.\n"
+                )
             return self._stop(answer.exit_code, f"the GATE {gate}: {answer.reason}: {answer.detail}")
 
         # 8. the Merkle root of STATE
@@ -866,9 +868,9 @@ class TwConnect:
             done = self.runner(["env", "GIT_TERMINAL_PROMPT=0", "git", "clone", url, str(target)], CLONE_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as exc:
             done = None
-            detail = f"{type(exc).__name__}: {exc}"
+            detail = redact(f"{type(exc).__name__}: {exc}")
         else:
-            detail = (done.stderr or "").strip() or f"exit {done.returncode}"
+            detail = redact((done.stderr or "").strip()) or f"exit {done.returncode}"
         if done is not None and done.returncode != 0 and _PRIVATE_CLONE.search(done.stderr or ""):
             self._print(PRIVATE_TWIN)
             _log.info("%s is private: git asked for a password", repository)
@@ -908,7 +910,7 @@ class TwConnect:
             _log.error("cgitsync bootstrap: %s: %s", type(exc).__name__, exc)
             return None
         if done.returncode != 0:
-            _log.error("cgitsync bootstrap failed, exit %d: %s", done.returncode, (done.stderr or "").strip())
+            _log.error("cgitsync bootstrap failed, exit %d: %s", done.returncode, redact((done.stderr or "").strip()))
             return None
         made = sorted(set(base.glob(f"{answer.tw}-*")) - before, key=lambda p: p.stat().st_mtime)
         if not made:
@@ -933,7 +935,7 @@ class TwConnect:
             _log.error("ssh-copy-id: %s: %s", type(exc).__name__, exc)
             return False
         if done.returncode != 0:
-            _log.error("ssh-copy-id failed, exit %d: %s", done.returncode, (done.stderr or "").strip())
+            _log.error("ssh-copy-id failed, exit %d: %s", done.returncode, redact((done.stderr or "").strip()))
             return False
         _log.info("ssh-copy-id: %s copied to %s", public.name, gate)
         return True

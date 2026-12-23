@@ -231,6 +231,12 @@ account on the GATE; then htbs asks the GATE again, once. If the copy fails, or
 the GATE still refuses, htbs prints the request I1 (exit 3). With no terminal
 nothing is copied.
 
+**GATE names are in capitals, in your `~/.ssh/config` too.** ssh matches a
+`Host` pattern with the case it is written in: `ssh MOLO1` uses a `Host MOLO1`
+block and never a `Host molo1` one, and then fails with `Could not resolve
+hostname molo1`. When that happens and your config holds a `Host molo1` block,
+htbs says so and asks you to write it `Host MOLO1`.
+
 **On a terminal** (stdin and stdout, not `--dry-run`), htbs asks one thing,
 `Enter your email`, the e-mail of your UniversalKey, when you gave no `--email`
 and a key is needed. The GATE is never asked: it is `--gate`, the one kept in
@@ -416,6 +422,10 @@ with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
 - It never runs asys, and never runs cgitsync on the GATE. On X it runs
   genkey, ssh, `git clone` (https, the public twin) and, once served,
   `cgitsync bootstrap`, never through a shell.
+- It never reveals an address or a uid. What genkey, ssh, git or cgitsync print
+  reaches you with every uid (the name of a sealed file `<uid>.ukey`) shown as
+  `<uid>`, and every IPv4 address as `<address>`; the genkey command htbs
+  prints carries no address.
 - It never asks the master password: genkey does, even when htbs runs genkey
   in its own process.
 - It never opens `~/.cgs/.ukey/` and never reads a secret. The KYC, X's

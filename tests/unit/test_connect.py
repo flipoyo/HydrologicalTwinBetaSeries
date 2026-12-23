@@ -109,7 +109,7 @@ GENKEY_COMMAND = """\
 # Make one, then run htbs tw-connect synthcase again:
 genkey create --universal --email EMAIL --server MOLO1 --host laptop
 """
-GENKEY_COMMAND_RUN = GENKEY_COMMAND.replace("--server MOLO1 ", "--server MOLO1 --address 141.95.64.239 --user me ")
+GENKEY_COMMAND_RUN = GENKEY_COMMAND.replace("--server MOLO1 ", "--server MOLO1 --user me ")
 I1 = """\
 # htbs tw-connect synthcase: registration request for the ORX of MOLO1.
 # Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
@@ -272,6 +272,8 @@ def tw_connect(home, runner, out, **changes):
         host=HOST,
         out=out,
         login="me",
+        identity=lambda gate: None,  # never the real ~/.ssh/config of the machine
+        lower_host=lambda gate: False,
     )
     values.update(changes)
     runner.home = home
@@ -1259,3 +1261,39 @@ def test_with_no_public_key_in_the_ssh_config_nothing_is_copied(home):
     run, _, _ = ask_connect(home, runner, [EMAIL])
     assert with_identity(run, None).run() == EXIT_REGISTER
     assert "ssh-copy-id" not in [c[0][0] for c in runner.calls]
+
+
+# -- htbs never reveals an address or a uid; a lower-case Host block is named ----------------------------
+
+UNRESOLVED = completed(SSH_ARGV, 255, "", "ssh: Could not resolve hostname molo1: Name or service not known\n")
+
+
+def test_htbs_never_prints_the_address_of_the_gate(home, capsys):
+    for runner in (FakeRunner(listed=""), FakeRunner(ssh=DENIED), FakeRunner(where=WHERE_NONE, clone=128, clone_error=PRIVATE_ERROR)):
+        out = io.StringIO()
+        tw_connect(home, runner, out, gate=None).run()
+        assert "141.95.64.239" not in out.getvalue() + capsys.readouterr().err
+
+
+def test_an_unreachable_gate_with_a_lower_case_host_block_says_how_to_fix_it(home):
+    runner, out = FakeRunner(ssh=UNRESOLVED), io.StringIO()
+    run = dataclasses.replace(tw_connect(home, runner, out), lower_host=lambda gate: True)
+    assert run.run() == EXIT_GATE
+    assert out.getvalue() == (
+        "# Your ~/.ssh/config names the GATE molo1: GATE names are in capitals.\n"
+        "# Write its block as  Host MOLO1  and run htbs tw-connect synthcase again.\n"
+    )
+
+
+def test_an_unreachable_gate_with_no_lower_case_block_prints_nothing(home):
+    runner, out = FakeRunner(ssh=UNRESOLVED), io.StringIO()
+    run = dataclasses.replace(tw_connect(home, runner, out), lower_host=lambda gate: False)
+    assert run.run() == EXIT_GATE
+    assert out.getvalue() == ""
+
+
+def test_the_ssh_detail_never_reveals_an_address(home, caplog):
+    refused = completed(SSH_ARGV, 255, "", "ssh: connect to host 141.95.64.239 port 22: Connection refused\n")
+    tw_connect(home, FakeRunner(ssh=refused), io.StringIO()).run()
+    assert "141.95.64.239" not in caplog.text
+    assert "<address>" in caplog.text

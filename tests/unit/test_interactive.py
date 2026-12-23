@@ -72,7 +72,7 @@ def test_create_ukey_reports_a_missing_sshkeygen(monkeypatch):
 
 
 def test_the_module_exports_its_names():
-    assert interactive.__all__ == ["Prompter", "create_ukey", "identity_public", "is_interactive"]
+    assert interactive.__all__ == ["Prompter", "create_ukey", "identity_public", "is_interactive", "lower_host_block"]
 
 
 def test_identity_public_finds_the_pub_of_the_host_block(tmp_path):
@@ -88,3 +88,11 @@ def test_identity_public_is_none_without_a_config_or_a_pub(tmp_path):
     assert interactive.identity_public("MOLO1", tmp_path) is None
     (tmp_path / "config").write_text(f"Host MOLO1\n    IdentityFile {tmp_path}/missing\n")
     assert interactive.identity_public("MOLO1", tmp_path) is None
+
+
+def test_lower_host_block_sees_a_host_block_in_lower_case_only(tmp_path):
+    (tmp_path / "config").write_text("Host htb1\n    HostName x\nHost molo1\n    HostName y\n")
+    assert interactive.lower_host_block("MOLO1", tmp_path) is True
+    (tmp_path / "config").write_text("Host molo1 MOLO1\n    HostName y\n")
+    assert interactive.lower_host_block("MOLO1", tmp_path) is False
+    assert interactive.lower_host_block("MOLO1", tmp_path / "none") is False
