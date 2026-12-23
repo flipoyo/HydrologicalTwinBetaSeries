@@ -31,7 +31,7 @@ HydrologicalTwinAlphaSeries = { git = "https://github.com/flipoyo/HydrologicalTw
 git = "*"
 
 [feature.dev.pypi-dependencies]
-complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", tag = "ComplexGitSync-9.6.0" }
+complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", branch = "HT-BETA" }
 
 [feature.dev.tasks]
 cgitsync = "cgitsync"
