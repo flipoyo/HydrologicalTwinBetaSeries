@@ -37,6 +37,7 @@ _TAG_PATTERN: Final = re.compile(r"[A-Za-z][A-Za-z0-9._-]*")
 _BRANCH_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 _GATE_NAME_PATTERN: Final = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")  # a host name of adminSys-secrets
 _REPOSITORY_PATTERN: Final = re.compile(r"(github|gitlab):[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
+_ADDRESS_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 _TRANSFER_PATTERN: Final = re.compile(r"(github|gitlab):[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 _RECORD_KEYS: Final = (
@@ -50,6 +51,7 @@ _RECORD_KEYS: Final = (
     "gate",
     "transfer",
     "secrets",
+    "gate_address",
 )
 
 
@@ -77,7 +79,9 @@ class PipelineRecord:
     ``""`` means no release yet. ``gate`` is the GATE htbs asks when X passed none and holds an
     adminSys-secrets key, as adminSys-secrets names it, always in capitals (``MOLO1``); it is also
     its ssh alias. ``transfer`` is ``provider:owner`` (``gitlab:htas1``): a twin htbs cannot
-    serve from a GATE is sent to ``transfer/PREFIX-NAME``. ``secrets`` is the repository that
+    serve from a GATE is sent to ``transfer/PREFIX-NAME``. ``gate_address`` is the seed of the GATE (an IP or a host name), which genkey writes as
+    the ``HostName`` of its ssh alias, since adminSys-secrets, which holds the address, is
+    encrypted and X has no key to it. ``secrets`` is the repository that
     holds the GATE ids, ``provider:owner/repository`` (``github:flipoyo/adminSys-secrets``); htbs
     never reads it.
 
@@ -95,6 +99,7 @@ class PipelineRecord:
     gate: str
     transfer: str
     secrets: str
+    gate_address: str
 
     def __post_init__(self) -> None:
         _check("name", self.name, _PROJECT_PATTERN)
@@ -107,10 +112,11 @@ class PipelineRecord:
         _check("gate", self.gate, _GATE_NAME_PATTERN)
         _check("transfer", self.transfer, _TRANSFER_PATTERN)
         _check("secrets", self.secrets, _REPOSITORY_PATTERN)
+        _check("gate_address", self.gate_address, _ADDRESS_PATTERN)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object]) -> "PipelineRecord":
-        """Build a record from exactly the ten keys.
+        """Build a record from exactly the eleven keys.
 
         Raises:
             TwinNameError: ``data`` is not a mapping, a key is missing or unknown, or a field is bad.
@@ -159,7 +165,7 @@ class PipelineRecord:
         return cls.from_toml(PIPELINE_TOML if path is None else path)
 
     def to_dict(self) -> dict[str, str]:
-        """The ten fields, in the order of ``.config/pipeline.toml``."""
+        """The eleven fields, in the order of ``.config/pipeline.toml``."""
         return {key: getattr(self, key) for key in _RECORD_KEYS}
 
     @property

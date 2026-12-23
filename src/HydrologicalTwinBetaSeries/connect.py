@@ -23,6 +23,7 @@ summary); every operational event is logged.
 
 from __future__ import annotations
 
+import getpass
 import json
 import logging
 import re
@@ -37,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, Literal, TextIO
 
-from .interactive import Prompter, create_ukey
+from .interactive import Prompter, create_ukey, identity_public
 from .local import LOCAL_PATTERN, CgsParts, LocalSpace, LocalSpaceError
 from .names import NAME_PATTERN, PipelineRecord, TwinName, TwinNameError, TwinState
 from .whois import Runner, Whois, WhoisError, run
@@ -46,6 +47,7 @@ __all__ = [
     "Answer",
     "AnswerError",
     "CONNECT_TIMEOUT",
+    "COPY_ID_TIMEOUT",
     "EXIT_GATE",
     "EXIT_REGISTER",
     "EXIT_SERVED",
@@ -144,6 +146,9 @@ ROLES: Final = ("usrx", "devx")
 
 ROLE_TASK: Final = {"usrx": "htas", "devx": "htas-dev"}
 """The one task the ``pixi.toml`` of a role holds: ``htas`` for a USRX, ``htas-dev`` for a DEVX."""
+
+COPY_ID_TIMEOUT: Final = 300.0
+"""Seconds ``ssh-copy-id`` may take: X types the password of the GATE account."""
 
 CLONE_TIMEOUT: Final = 600.0
 """Seconds ``git clone`` of the public twin may take."""
@@ -487,6 +492,8 @@ class RegistrationRequest:
     host: str
     email: str | None = None
     public_keys: tuple[str, ...] = ()
+    address: str | None = None
+    login: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.twin, TwinName):
@@ -511,7 +518,10 @@ class RegistrationRequest:
                 f"# htbs tw-connect {name}: no UniversalKey on this machine (genkey where).\n"
                 f"# Make one, then run htbs tw-connect {name} again:\n"
                 f"genkey create --universal --email {email} "
-                f"--server {shlex.quote(gate)} --host {shlex.quote(self.host)}\n"
+                f"--server {shlex.quote(gate)}"
+                + (f" --address {shlex.quote(self.address)}" if self.address else "")
+                + (f" --user {shlex.quote(self.login)}" if self.login else "")
+                + f" --host {shlex.quote(self.host)}\n"
             )
         keys = "".join(f"    {json.dumps(line)},\n" for line in self.public_keys)
         return (
@@ -522,7 +532,8 @@ class RegistrationRequest:
             f'kind = "tw-connect"\n'
             f"name = {json.dumps(name)}\n"
             f"gate = {json.dumps(gate)}\n"
-            f"public_keys = [\n{keys}]\n"
+            + (f"login = {json.dumps(self.login)}\n" if self.login else "")
+            + f"public_keys = [\n{keys}]\n"
         )
 
 
@@ -552,7 +563,9 @@ class TwConnect:
     host: str | None = None
     out: TextIO | None = None
     prompter: Prompter | None = None
-    ukey_maker: Callable[[str, str, str], int] = create_ukey
+    ukey_maker: Callable[..., int] = create_ukey
+    login: str | None = None
+    identity: Callable[[str], Path | None] = identity_public
 
     def run(self) -> int:
         """Run ``tw-connect`` and return one of the four ``EXIT_`` codes; never raises for its cases.
@@ -590,6 +603,7 @@ class TwConnect:
         except (LocalSpaceError, ValueError) as exc:
             return self._stop(EXIT_USAGE, str(exc))
 
+        copied = False
         # 5. KYC, no password: no UniversalKey, or no GATE known, and the twin is transferred
         try:
             kyc = Whois.kyc(self.runner)
@@ -603,7 +617,9 @@ class TwConnect:
             # a private twin and no ukey: ukey create
             if self.prompter is None:  # nobody to ask: the command is printed, exit 3
                 self._print(_UKEY_CREATE)
-                self._print(RegistrationRequest(twin, gate or record.gate_alias, self._host(), email).render())
+                self._print(RegistrationRequest(
+                        twin, gate or record.gate_alias, self._host(), email, (), record.gate_address, self._login()
+                    ).render())
                 return self._stop(EXIT_REGISTER, "private twin, no UniversalKey: ukey create")
             made = self._present_ukey(kyc, gate, email, record)
             if isinstance(made, int):
@@ -611,6 +627,7 @@ class TwConnect:
             kyc, gate, email = made
             if not kyc.has_ukey:
                 return self._stop(EXIT_REGISTER, "private twin, still no UniversalKey")
+            copied = self._copy_id(gate)  # the new key goes to the GATE: its address is known now
         if gate is None and (kyc.has_crypt or self.prompter is not None):
             gate = record.gate_alias
             _log.info("GATE: the default of the pipeline record, %s (adminSys-secrets key found)", record.gate)
@@ -630,7 +647,7 @@ class TwConnect:
             return self._stop(EXIT_USAGE, f"genkey: {exc}")
         host = self._host()
         if whois.public_key is None:
-            self._print(RegistrationRequest(twin, gate, host, email).render())
+            self._print(RegistrationRequest(twin, gate, host, email, (), record.gate_address, self._login()).render())
             return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
 
         # 7. ask the GATE
@@ -638,9 +655,19 @@ class TwConnect:
             answer = GateSession(gate, self.runner).tw_connect(twin)
         except AnswerError as exc:
             return self._stop(EXIT_GATE, f"bad answer: {exc}")
+        if (
+            isinstance(answer, Refused)
+            and answer.reason == "unknown-key"
+            and not copied
+            and self._copy_id(gate)
+        ):  # a ukey the GATE refuses: put its key there, once, then ask again
+            try:
+                answer = GateSession(gate, self.runner).tw_connect(twin)
+            except AnswerError as exc:
+                return self._stop(EXIT_GATE, f"bad answer: {exc}")
         if isinstance(answer, Refused):
             if answer.reason == "unknown-key":
-                request = RegistrationRequest(twin, gate, host, email, whois.public_keys)
+                request = RegistrationRequest(twin, gate, host, email, whois.public_keys, record.gate_address, self._login())
                 self._print(request.render())
                 return self._stop(EXIT_REGISTER, "the GATE does not know the key: request I1 printed")
             return self._stop(answer.exit_code, f"the GATE {gate}: {answer.reason}: {answer.detail}")
@@ -810,7 +837,7 @@ class TwConnect:
         if not email:
             return EXIT_REGISTER
         gate = gate or record.gate_alias
-        if self.ukey_maker(email, gate, self._host()) != 0:
+        if self.ukey_maker(email, gate, self._host(), record.gate_address, self._login()) != 0:
             return EXIT_USAGE
         try:
             kyc = Whois.kyc(self.runner)
@@ -888,6 +915,37 @@ class TwConnect:
             _log.error("cgitsync bootstrap made no %s-* folder in %s", answer.tw, base)
             return None
         return made[-1]
+
+    def _copy_id(self, gate: str) -> bool:
+        """Interactive only: ``ssh-copy-id -o PubkeyAuthentication=no -i KEY.pub GATE``, X typing the
+        password of the GATE account on the terminal. KEY is the identity of the ``Host`` ``gate``.
+        True when the key was copied; False when there is no terminal, no key, or ssh-copy-id failed."""
+        if self.prompter is None:
+            return False
+        public = self.identity(gate)
+        if public is None:
+            _log.warning("no public key found for the Host %s in ~/.ssh/config: nothing to copy", gate)
+            return False
+        argv = ["ssh-copy-id", "-o", "PubkeyAuthentication=no", "-i", str(public), gate]
+        try:
+            done = self.runner(argv, COPY_ID_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _log.error("ssh-copy-id: %s: %s", type(exc).__name__, exc)
+            return False
+        if done.returncode != 0:
+            _log.error("ssh-copy-id failed, exit %d: %s", done.returncode, (done.stderr or "").strip())
+            return False
+        _log.info("ssh-copy-id: %s copied to %s", public.name, gate)
+        return True
+
+    def _login(self) -> str | None:
+        """X's login on the GATE, proposed to ORX: ``login``, else the name of X's user on this
+        machine, made fit for a unix login (``^[a-z_][a-z0-9_-]{0,31}$``); ``None`` when none fits.
+        An e-mail is never a login: the profile of X on the GATE is the group of its login."""
+        if self.login is not None:
+            return self.login
+        raw = re.sub(r"[^a-z0-9_-]", "-", getpass.getuser().lower())[:32]
+        return raw if re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", raw) else None
 
     def _host(self) -> str:
         """X's short host name."""

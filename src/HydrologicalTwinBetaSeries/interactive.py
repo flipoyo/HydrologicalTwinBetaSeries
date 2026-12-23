@@ -13,12 +13,14 @@ This module imports no other HTBS module.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final, TextIO
 
-__all__ = ["Prompter", "create_ukey", "is_interactive"]
+__all__ = ["Prompter", "create_ukey", "identity_public", "is_interactive"]
 
 _log = logging.getLogger(__name__)
 
@@ -66,10 +68,39 @@ class Prompter:
             self._say("Please answer y or n.\n")
 
 
-def create_ukey(email: str, gate: str, host: str, main: Callable[[list[str]], int] | None = None) -> int:
+def identity_public(gate: str, ssh_dir: Path | str | None = None) -> Path | None:
+    """The public key file ``.pub`` of the ``IdentityFile`` that ``~/.ssh/config`` gives the ``Host``
+    ``gate`` (the block genkey wrote), when it exists; else ``None``. Read through sshKeyGen's
+    ``KeyGen.host_identity_files``, imported here: no key is opened, only the ``.pub`` path is built."""
+    try:
+        from sshKeyGen.keygen import KeyGen
+    except ImportError:
+        return None
+    base = Path(ssh_dir) if ssh_dir is not None else Path.home() / ".ssh"
+    try:
+        files = KeyGen.host_identity_files(base / "config", gate)
+    except Exception as exc:  # the config may be missing or odd; no key is no error
+        _log.info("ssh config not read: %s", type(exc).__name__)
+        return None
+    for name in files:
+        public = Path(os.path.expanduser(name + ".pub"))
+        if public.is_file():
+            return public
+    return None
+
+
+def create_ukey(
+    email: str,
+    gate: str,
+    host: str,
+    address: str | None = None,
+    user: str | None = None,
+    main: Callable[[list[str]], int] | None = None,
+) -> int:
     """Make X's UniversalKey with genkey, in this process: ``genkey create --universal``.
 
-    genkey asks the master password itself and writes the ``Host`` block of ``gate``. ``main`` is
+    genkey asks the master password itself and writes the ``Host`` block of ``gate``, with
+    ``HostName`` ``address`` and ``User`` ``user`` when they are given. ``main`` is
     ``sshKeyGen.cli.main`` by default.
 
     Returns:
@@ -81,4 +112,9 @@ def create_ukey(email: str, gate: str, host: str, main: Callable[[list[str]], in
         except ImportError:
             _log.error("sshKeyGen is not installed: run pixi install")
             return 1
-    return main(["create", "--universal", "--email", email, "--server", gate, "--host", host])
+    argv = ["create", "--universal", "--email", email, "--server", gate]
+    if address:
+        argv += ["--address", address]
+    if user:
+        argv += ["--user", user]
+    return main([*argv, "--host", host])

@@ -13,3 +13,5 @@ gate = "MOLO1"
 transfer = "gitlab:htas1"
 # secrets: the repository that holds the GATE ids (git-crypt); htbs lists the file names of hosts/ in its clone.
 secrets = "github:flipoyo/adminSys-secrets"
+# gate_address: the seed of the default GATE (POC): its address, which an USRX cannot read in adminSys-secrets.
+gate_address = "141.95.64.239"

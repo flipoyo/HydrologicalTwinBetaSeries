@@ -27,6 +27,7 @@ HTBS = {
     "gate": "MOLO1",
     "transfer": "gitlab:htas1",
     "secrets": "github:flipoyo/adminSys-secrets",
+    "gate_address": "141.95.64.239",
 }
 KEYS = list(HTBS)
 
@@ -211,6 +212,7 @@ def test_to_dict_keeps_the_order():
         "gate",
         "transfer",
         "secrets",
+        "gate_address",
     ]
 
 

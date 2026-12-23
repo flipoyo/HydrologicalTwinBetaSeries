@@ -64,7 +64,10 @@ adminSys-secrets names its hosts, always in capitals. It is also the ssh alias
 (`Host MOLO1`).
 Its field `transfer` (`gitlab:htas1`) is where a twin goes when htbs asks no
 GATE: `transfer/PREFIX-NAME`, `gitlab:htas1/ht-synthcase`. Its field `secrets`
-(`github:flipoyo/adminSys-secrets`) names the repository that holds the GATE ids.
+(`github:flipoyo/adminSys-secrets`) names the repository that holds the GATE ids,
+which is encrypted: its `gate_address` field is the seed of the default GATE
+(its IP address), which genkey writes as the `HostName` of the `Host MOLO1`
+block, since an USRX cannot read the real one.
 
 **`i` only grows.** It counts every `.gts` emitted for the twin, whatever
 the branch. The GATE keeps it. htbs reads `i` from the answer and never
@@ -211,6 +214,22 @@ htbs writes nothing on the GATE. The answer names two places there:
   X;
 - `host_ts`, `htbs-<TS>` (`htbs-20261223101500`): the GATE's own HTBS
   space, which the `.local` part names (`MOLO1:htbs-20261223101500/ht-synthcase`).
+
+**Your login on the GATE** is not your e-mail. On the GATE, `as-usrx` and
+`as-devx` are the profile groups; a person has a personal unix login, in one
+of them, that matches `^[a-z_][a-z0-9_-]{0,31}$`. htbs proposes the name of your
+user on this machine, made to fit, as the `User` of the `Host` block
+(`genkey create --user`) and as `login` in the request I1, so that ORX
+registers that login. Your e-mail only names your UniversalKey and comments
+your key.
+
+**The key goes to the GATE with `ssh-copy-id`** (on a terminal only): right after
+htbs made your key, and when the GATE refuses a key your ukey already holds,
+htbs runs `ssh-copy-id -o PubkeyAuthentication=no -i KEY.pub MOLO1`, where
+`KEY.pub` is the identity of the `Host MOLO1` block. You type the password of your
+account on the GATE; then htbs asks the GATE again, once. If the copy fails, or
+the GATE still refuses, htbs prints the request I1 (exit 3). With no terminal
+nothing is copied.
 
 **On a terminal** (stdin and stdout, not `--dry-run`), htbs asks one thing,
 `Enter your email`, the e-mail of your UniversalKey, when you gave no `--email`

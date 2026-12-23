@@ -53,8 +53,17 @@ def test_is_interactive_needs_two_terminals():
 
 def test_create_ukey_calls_genkey_create_in_process():
     calls = []
-    assert create_ukey("me@example.org", "MOLO1", "laptop", lambda argv: calls.append(argv) or 0) == 0
+    assert create_ukey("me@example.org", "MOLO1", "laptop", main=lambda argv: calls.append(argv) or 0) == 0
     assert calls == [["create", "--universal", "--email", "me@example.org", "--server", "MOLO1", "--host", "laptop"]]
+
+
+def test_create_ukey_gives_genkey_the_address_and_the_login_of_the_host_block():
+    calls = []
+    create_ukey("me@example.org", "MOLO1", "laptop", "141.95.64.239", "me", lambda argv: calls.append(argv) or 0)
+    assert calls == [[
+        "create", "--universal", "--email", "me@example.org", "--server", "MOLO1",
+        "--address", "141.95.64.239", "--user", "me", "--host", "laptop",
+    ]]
 
 
 def test_create_ukey_reports_a_missing_sshkeygen(monkeypatch):
@@ -63,4 +72,19 @@ def test_create_ukey_reports_a_missing_sshkeygen(monkeypatch):
 
 
 def test_the_module_exports_its_names():
-    assert interactive.__all__ == ["Prompter", "create_ukey", "is_interactive"]
+    assert interactive.__all__ == ["Prompter", "create_ukey", "identity_public", "is_interactive"]
+
+
+def test_identity_public_finds_the_pub_of_the_host_block(tmp_path):
+    (tmp_path / "id_ed25519_MOLO1_pc.pub").write_text("ssh-ed25519 AAAA x\n")
+    (tmp_path / "config").write_text(
+        f"Host MOLO1\n    HostName 141.95.64.239\n    IdentityFile {tmp_path}/id_ed25519_MOLO1_pc\n"
+    )
+    assert interactive.identity_public("MOLO1", tmp_path) == tmp_path / "id_ed25519_MOLO1_pc.pub"
+    assert interactive.identity_public("HTB1", tmp_path) is None
+
+
+def test_identity_public_is_none_without_a_config_or_a_pub(tmp_path):
+    assert interactive.identity_public("MOLO1", tmp_path) is None
+    (tmp_path / "config").write_text(f"Host MOLO1\n    IdentityFile {tmp_path}/missing\n")
+    assert interactive.identity_public("MOLO1", tmp_path) is None

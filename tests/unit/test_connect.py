@@ -29,6 +29,7 @@ from HydrologicalTwinBetaSeries.connect import (
     BOOTSTRAP_TIMEOUT,
     CLONE_TIMEOUT,
     CONNECT_TIMEOUT,
+    COPY_ID_TIMEOUT,
     EXIT_GATE,
     EXIT_REGISTER,
     EXIT_SERVED,
@@ -62,6 +63,7 @@ RECORD = PipelineRecord(
     gate="MOLO1",
     transfer="gitlab:htas1",
     secrets="github:flipoyo/adminSys-secrets",
+    gate_address="141.95.64.239",
 )
 TWIN = TwinName(RECORD, "synthcase")
 NOW = datetime(2026, 12, 23, 10, 15, 0, tzinfo=timezone.utc)
@@ -107,6 +109,7 @@ GENKEY_COMMAND = """\
 # Make one, then run htbs tw-connect synthcase again:
 genkey create --universal --email EMAIL --server MOLO1 --host laptop
 """
+GENKEY_COMMAND_RUN = GENKEY_COMMAND.replace("--server MOLO1 ", "--server MOLO1 --address 141.95.64.239 --user me ")
 I1 = """\
 # htbs tw-connect synthcase: registration request for the ORX of MOLO1.
 # Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
@@ -155,10 +158,11 @@ def completed(argv, returncode=0, stdout="", stderr=""):
 class FakeRunner:
     """A Runner faking genkey and ssh; it records (argv, timeout) and refuses any other program."""
 
-    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None, bootstrap=0, clone=0, clone_error="fatal: no route"):
+    def __init__(self, *, where=WHERE_ONE, listed=PUBLIC + "\n", ssh=None, bootstrap=0, clone=0, clone_error="fatal: no route", copy_id=0):
         self.home = None  # set by tw_connect: the HOME in which git and cgitsync make their folders
         self.bootstrap = bootstrap
         self.clone = clone
+        self.copy_id = copy_id
         self.clone_error = clone_error
         self.where = where
         self.listed = listed
@@ -173,9 +177,13 @@ class FakeRunner:
             return completed(argv, 0, where[0] if isinstance(where, list) else where)
         if argv[:2] == ["genkey", "list"]:
             return completed(argv, 0, self.listed)
+        if argv[0] == "ssh-copy-id":
+            return completed(argv, self.copy_id, "", "" if self.copy_id == 0 else "Permission denied")
         if argv[0] == "ssh":
             if isinstance(self.ssh, BaseException):
                 raise self.ssh
+            if isinstance(self.ssh, list):
+                return self.ssh.pop(0) if len(self.ssh) > 1 else self.ssh[0]
             return self.ssh
         if argv[:4] == ["env", "GIT_TERMINAL_PROMPT=0", "git", "clone"]:
             assert argv[4] == CLONE_URL and argv[5] == str(self.home / ".cgs" / "ht-synthcase")
@@ -263,6 +271,7 @@ def tw_connect(home, runner, out, **changes):
         now=lambda: NOW,
         host=HOST,
         out=out,
+        login="me",
     )
     values.update(changes)
     runner.home = home
@@ -293,7 +302,7 @@ def assert_nothing_written(home):
 
 def test_public_names_are_the_frozen_ones():
     assert connect.__all__ == [
-        "Answer", "AnswerError", "CONNECT_TIMEOUT", "EXIT_GATE", "EXIT_REGISTER", "EXIT_SERVED",
+        "Answer", "AnswerError", "CONNECT_TIMEOUT", "COPY_ID_TIMEOUT", "EXIT_GATE", "EXIT_REGISTER", "EXIT_SERVED",
         "EXIT_TRANSFER", "EXIT_USAGE", "GATE_ALIAS_PATTERN", "PRIVATE_TWIN", "ROLES", "ROLE_TASK", "GateSession", "Refused",
         "RegistrationRequest", "SSH_TIMEOUT", "TwConnect", "check_pixi", "check_state", "config_name",
     ]
@@ -372,7 +381,7 @@ def test_a_given_gate_wins_over_the_default_gate(home):
 def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
     runner, out = FakeRunner(listed=""), io.StringIO()
     assert tw_connect(home, runner, out).run() == EXIT_REGISTER
-    assert out.getvalue() == GENKEY_COMMAND.replace("EMAIL", EMAIL)
+    assert out.getvalue() == GENKEY_COMMAND_RUN.replace("EMAIL", EMAIL)
     assert [argv[0] for argv, _ in runner.calls] == ["genkey", "genkey"]
 
 
@@ -415,7 +424,9 @@ def test_a_key_the_gate_refuses_prints_i1_and_exits_3(home):
     denied = completed(SSH_ARGV, 255, "", "as-usrx@MOLO1: Permission denied (publickey).\n")
     runner, out = FakeRunner(ssh=denied), io.StringIO()
     assert tw_connect(home, runner, out).run() == EXIT_REGISTER
-    assert out.getvalue() == I1.replace("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... me@laptop", PUBLIC)
+    assert out.getvalue() == I1.replace("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... me@laptop", PUBLIC).replace(
+        'gate = "MOLO1"\n', 'gate = "MOLO1"\nlogin = "me"\n'
+    )
     assert ssh_call(runner) == (SSH_ARGV, SSH_TIMEOUT)
     assert_nothing_written(home)
 
@@ -950,8 +961,8 @@ def ask_connect(home, runner, answers, *, made=None, **changes):
         asked.append(question)
         return queue.pop(0)
 
-    def maker(email, gate, host):
-        made.append((email, gate, host))
+    def maker(email, gate, host, address=None, user=None):
+        made.append((email, gate, host, address, user))
         return 0
 
     out = io.StringIO()
@@ -990,7 +1001,7 @@ def test_interactive_private_twin_asks_only_the_email_and_makes_the_ukey(home):
     run, out, asked = ask_connect(home, runner, [EMAIL], made=made)
     assert run.run() == EXIT_SERVED
     assert asked == ["Enter your email: "]
-    assert made == [(EMAIL, "MOLO1", HOST)]
+    assert made == [(EMAIL, "MOLO1", HOST, "141.95.64.239", "me")]
     assert out.getvalue().startswith(PRIVATE_TWIN)
     assert "genkey create" not in out.getvalue()  # htbs makes the key itself: no command to copy
 
@@ -1009,7 +1020,7 @@ def test_interactive_private_twin_uses_the_gate_given(home):
     runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], clone=128, clone_error=PRIVATE_ERROR, ssh=served())
     run, _, _ = ask_connect(home, runner, [], made=made, gate="HTB1", email=EMAIL)
     run.run()
-    assert made == [(EMAIL, "HTB1", HOST)]
+    assert made == [(EMAIL, "HTB1", HOST, "141.95.64.239", "me")]
 
 
 # -- the public twin is cloned over https; the Operating Space is bootstrapped from .config/ -----------
@@ -1188,3 +1199,63 @@ def test_the_gate_is_given_in_capitals_and_used_as_its_lower_case_alias(home):
     runner = FakeRunner(ssh=served())
     assert tw_connect(home, runner, io.StringIO(), gate="MOLO1").run() == EXIT_SERVED
     assert ssh_call(runner)[0] == SSH_ARGV
+
+
+# -- ssh-copy-id: the key goes to the GATE when it is created, or when the GATE refuses a ukey -----------
+
+PUB = Path("/keys/id_ed25519_MOLO1_laptop.pub")
+COPY_ID_ARGV = ["ssh-copy-id", "-o", "PubkeyAuthentication=no", "-i", str(PUB), "MOLO1"]
+DENIED = completed(SSH_ARGV, 255, "", "me@MOLO1: Permission denied (publickey).\n")
+
+
+def with_identity(run, public=PUB):
+    return dataclasses.replace(run, identity=lambda gate: public)
+
+
+def test_a_new_ukey_is_copied_to_the_gate_with_ssh_copy_id(home):
+    made = []
+    runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], clone=128, clone_error=PRIVATE_ERROR, ssh=served())
+    run, _, _ = ask_connect(home, runner, [EMAIL], made=made)
+    assert with_identity(run).run() == EXIT_SERVED
+    assert [c[0][0] for c in runner.calls] == [
+        "genkey", "env", "genkey", "ssh-copy-id", "genkey", "ssh", "cgitsync"
+    ]
+    assert runner.calls[3] == (COPY_ID_ARGV, COPY_ID_TIMEOUT)
+
+
+def test_a_ukey_the_gate_refuses_is_copied_then_the_gate_is_asked_again(home):
+    runner = FakeRunner(ssh=[DENIED, served()])
+    run, out, _ = ask_connect(home, runner, [EMAIL])
+    assert with_identity(run).run() == EXIT_SERVED
+    assert [c[0][0] for c in runner.calls[:6]] == ["genkey", "genkey", "ssh", "ssh-copy-id", "ssh", "cgitsync"]
+    assert runner.calls[3][0] == COPY_ID_ARGV
+
+
+def test_a_refusal_after_the_copy_prints_i1_and_the_gate_is_asked_twice_at_most(home):
+    runner = FakeRunner(ssh=DENIED)
+    run, out, _ = ask_connect(home, runner, [EMAIL])
+    assert with_identity(run).run() == EXIT_REGISTER
+    assert [c[0][0] for c in runner.calls].count("ssh") == 2
+    assert [c[0][0] for c in runner.calls].count("ssh-copy-id") == 1
+    assert 'kind = "tw-connect"' in out.getvalue()
+
+
+def test_a_failed_copy_prints_i1_and_the_gate_is_asked_once(home):
+    runner = FakeRunner(ssh=DENIED, copy_id=1)
+    run, out, _ = ask_connect(home, runner, [EMAIL])
+    assert with_identity(run).run() == EXIT_REGISTER
+    assert [c[0][0] for c in runner.calls].count("ssh") == 1
+    assert 'kind = "tw-connect"' in out.getvalue()
+
+
+def test_with_no_terminal_nothing_is_copied(home):
+    runner = FakeRunner(ssh=DENIED)
+    assert with_identity(tw_connect(home, runner, io.StringIO())).run() == EXIT_REGISTER
+    assert "ssh-copy-id" not in [c[0][0] for c in runner.calls]
+
+
+def test_with_no_public_key_in_the_ssh_config_nothing_is_copied(home):
+    runner = FakeRunner(ssh=DENIED)
+    run, _, _ = ask_connect(home, runner, [EMAIL])
+    assert with_identity(run, None).run() == EXIT_REGISTER
+    assert "ssh-copy-id" not in [c[0][0] for c in runner.calls]
