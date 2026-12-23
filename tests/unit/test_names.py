@@ -25,7 +25,7 @@ HTBS = {
     "default_branch": "HT-BETA",
     "fallback_branch": "main",
     "gate": "MOLO1",
-    "transfer": "github:htas1",
+    "transfer": "gitlab:htas1",
     "secrets": "github:flipoyo/adminSys-secrets",
 }
 KEYS = list(HTBS)
@@ -336,9 +336,9 @@ def test_there_is_no_way_down():
 
 def test_htbs_record_names_molo1_and_htas1():
     record = PipelineRecord.load()
-    assert (record.prefix, record.gate, record.transfer) == ("ht", "MOLO1", "github:htas1")
+    assert (record.prefix, record.gate, record.transfer) == ("ht", "MOLO1", "gitlab:htas1")
     assert record.gate_alias == "molo1"
-    assert record.transfer_repository("synthcase") == "github:htas1/ht-synthcase"
+    assert record.transfer_repository("synthcase") == "gitlab:htas1/ht-synthcase"
 
 
 @pytest.mark.parametrize("bad", ["", "molo1", "MOLO-1", "1MOLO"])
@@ -347,7 +347,7 @@ def test_gate_must_be_an_adminsys_host_name(bad):
         _record(gate=bad)
 
 
-@pytest.mark.parametrize("bad", ["", "htas1", "bitbucket:htas1", "github:", "github:htas1/x"])
+@pytest.mark.parametrize("bad", ["", "htas1", "bitbucket:htas1", "github:", "gitlab:htas1/x"])
 def test_transfer_must_be_provider_and_owner(bad):
     with pytest.raises(TwinNameError, match="transfer"):
         _record(transfer=bad)

@@ -61,8 +61,8 @@ tag of a Merkle root, written by `cgitsync release freeze`, and it leads
 straight to a GitTree State. It is empty (`""`) until the first release.
 Its field `gate` (`MOLO1`) is the GATE asked by default, named as
 adminSys-secrets names its hosts; its ssh alias is its lower case, `molo1`.
-Its field `transfer` (`github:htas1`) is where a twin goes when htbs asks no
-GATE: `transfer/PREFIX-NAME`, `github:htas1/ht-synthcase`. Its field `secrets`
+Its field `transfer` (`gitlab:htas1`) is where a twin goes when htbs asks no
+GATE: `transfer/PREFIX-NAME`, `gitlab:htas1/ht-synthcase`. Its field `secrets`
 (`github:flipoyo/adminSys-secrets`) names the repository that holds the GATE ids.
 
 **`i` only grows.** It counts every `.gts` emitted for the twin, whatever
@@ -227,12 +227,12 @@ into `$HOME/.cgs/PREFIX-NAME`, and prints where:
 ```bash
 # htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
 # The twin is sent to its public repository:
-twin: github:htas1/ht-synthcase
+twin: gitlab:htas1/ht-synthcase
 cloned into: /home/you/.cgs/ht-synthcase
 ```
 
 A folder already there is never overwritten. When the clone fails (exit 2),
-the last line reads `get it: git clone https://github.com/htas1/ht-synthcase.git`.
+the last line reads `get it: git clone https://gitlab.com/htas1/ht-synthcase.git`.
 
 With a UniversalKey, no adminSys-secrets key and no GATE given, the first
 line reads `no adminSys-secrets key and no --gate`.
@@ -339,7 +339,7 @@ LOCAL="$HOME/.cgs/htbs-$TS"
 install -d -m 0700 "$LOCAL" "$LOCAL/.config" "$LOCAL/.cgitsync"
 install -m 0600 /dev/null "$LOCAL/env.toml"
 install -m 0600 /dev/null "$LOCAL/name.cgs"
-# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to github:htas1/ht-synthcase (exit 4)
+# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to gitlab:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
 # 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)

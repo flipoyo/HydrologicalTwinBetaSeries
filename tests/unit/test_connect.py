@@ -59,7 +59,7 @@ RECORD = PipelineRecord(
     default_branch="HT-BETA",
     fallback_branch="main",
     gate="MOLO1",
-    transfer="github:htas1",
+    transfer="gitlab:htas1",
     secrets="github:flipoyo/adminSys-secrets",
 )
 TWIN = TwinName(RECORD, "synthcase")
@@ -87,14 +87,14 @@ WHERE_ONE = (
 WHERE_CRYPT = WHERE_ONE + "crypt\t0f3a.crypt.ukey\t2048\t0600\t2026-12-23 10:15\n"
 
 # The KYC transfers (no GATE asked)
-CLONE_URL = "https://github.com/htas1/ht-synthcase.git"
+CLONE_URL = "https://gitlab.com/htas1/ht-synthcase.git"
 
 
 def transfer_text(home, reason="no UniversalKey on this machine"):
     return (
         f"# htbs tw-connect synthcase: KYC: {reason}, so no GATE is asked.\n"
         "# The twin is sent to its public repository:\n"
-        "twin: github:htas1/ht-synthcase\n"
+        "twin: gitlab:htas1/ht-synthcase\n"
         f"cloned into: {home / '.cgs' / 'ht-synthcase'}\n"
     )
 
@@ -129,7 +129,7 @@ LOCAL="$HOME/.cgs/htbs-$TS"
 install -d -m 0700 "$LOCAL" "$LOCAL/.config" "$LOCAL/.cgitsync"
 install -m 0600 /dev/null "$LOCAL/env.toml"
 install -m 0600 /dev/null "$LOCAL/name.cgs"
-# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to github:htas1/ht-synthcase (exit 4)
+# 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to gitlab:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
 # 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)

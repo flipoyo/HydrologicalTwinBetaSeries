@@ -79,7 +79,7 @@ you land on it:
 ```text
 # htbs tw-connect synthcase: KYC: no UniversalKey on this machine, so no GATE is asked.
 # The twin is sent to its public repository:
-twin: github:htas1/ht-synthcase
+twin: gitlab:htas1/ht-synthcase
 cloned into: /home/you/.cgs/ht-synthcase
 ```
 

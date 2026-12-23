@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.6.0
+# HydrologicalTwinBetaSeries v0.6.1
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -81,7 +81,7 @@ You get one of four answers:
 
 - **Transferred (exit 4).** With no UniversalKey, or with no GATE known
   for your machine, htbs asks no GATE and clones the twin's public
-  repository, `github:htas1/ht-NAME`, over https into `$HOME/.cgs/ht-NAME`.
+  repository, `gitlab:htas1/ht-NAME`, over https into `$HOME/.cgs/ht-NAME`.
 - **Registration needed (exit 3).** With a UniversalKey that holds no key,
   htbs prints the genkey command that makes one. With a key the GATE does not know yet, it
   prints a registration request: send it, as it is, to ORX, the operator
