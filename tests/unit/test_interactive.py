@@ -8,7 +8,6 @@ from HydrologicalTwinBetaSeries.interactive import (
     Prompter,
     create_ukey,
     is_interactive,
-    known_gates,
 )
 
 
@@ -26,8 +25,8 @@ def prompter(*answers):
 def test_text_returns_the_answer_or_the_default():
     p, asked = prompter("  me@example.org ", "")
     assert p.text("E-mail") == "me@example.org"
-    assert p.text("GATE", "molo1") == "molo1"
-    assert asked == ["E-mail: ", "GATE [molo1]: "]
+    assert p.text("GATE", "MOLO1") == "MOLO1"
+    assert asked == ["E-mail: ", "GATE [MOLO1]: "]
 
 
 def test_yes_follows_the_default_and_asks_again_on_a_bad_answer():
@@ -37,13 +36,6 @@ def test_yes_follows_the_default_and_asks_again_on_a_bad_answer():
     assert p.yes("Make one?") is True
     p, _ = prompter("")
     assert p.yes("Make one?", default=False) is False
-
-
-def test_choose_lists_the_options_on_the_output():
-    out = io.StringIO()
-    p = Prompter(lambda q: "", out)
-    assert p.choose("GATE", ("HTB1", "MOLO1"), "MOLO1") == "MOLO1"
-    assert out.getvalue() == "GATE: HTB1, MOLO1\n"
 
 
 def test_is_interactive_needs_two_terminals():
@@ -59,37 +51,16 @@ def test_is_interactive_needs_two_terminals():
     assert is_interactive(Stream(False), Stream(True)) is False
 
 
-def test_known_gates_lists_the_file_names_and_opens_no_file(tmp_path):
-    (tmp_path / "hosts").mkdir()
-    for name in ("MOLO1.toml", "HTB1.toml", "notes.toml", "README.md"):
-        (tmp_path / "hosts" / name).write_bytes(b"\x00GITCRYPT")
-    (tmp_path / "hosts" / "MOLO1.toml").chmod(0)  # unreadable: the names are enough
-    assert known_gates(tmp_path) == ("HTB1", "MOLO1")
-
-
-def test_known_gates_reads_the_environment_variable(tmp_path, monkeypatch):
-    (tmp_path / "hosts").mkdir()
-    (tmp_path / "hosts" / "MOLO1.toml").write_bytes(b"")
-    monkeypatch.setenv(interactive.SECRETS_DIR_VAR, str(tmp_path))
-    assert known_gates() == ("MOLO1",)
-
-
-def test_known_gates_is_empty_with_no_clone(tmp_path, monkeypatch):
-    monkeypatch.delenv(interactive.SECRETS_DIR_VAR, raising=False)
-    assert known_gates() == ()
-    assert known_gates(tmp_path) == ()
-
-
 def test_create_ukey_calls_genkey_create_in_process():
     calls = []
-    assert create_ukey("me@example.org", "molo1", "laptop", lambda argv: calls.append(argv) or 0) == 0
-    assert calls == [["create", "--universal", "--email", "me@example.org", "--server", "molo1", "--host", "laptop"]]
+    assert create_ukey("me@example.org", "MOLO1", "laptop", lambda argv: calls.append(argv) or 0) == 0
+    assert calls == [["create", "--universal", "--email", "me@example.org", "--server", "MOLO1", "--host", "laptop"]]
 
 
 def test_create_ukey_reports_a_missing_sshkeygen(monkeypatch):
     monkeypatch.setitem(sys.modules, "sshKeyGen.cli", None)
-    assert create_ukey("me@example.org", "molo1", "laptop") == 1
+    assert create_ukey("me@example.org", "MOLO1", "laptop") == 1
 
 
 def test_the_module_exports_its_names():
-    assert interactive.__all__ == ["Prompter", "SECRETS_DIR_VAR", "create_ukey", "is_interactive", "known_gates"]
+    assert interactive.__all__ == ["Prompter", "create_ukey", "is_interactive"]

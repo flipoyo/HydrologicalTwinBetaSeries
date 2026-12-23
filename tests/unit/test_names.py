@@ -334,10 +334,10 @@ def test_there_is_no_way_down():
 # --- PipelineRecord: the default GATE and the transfer (the KYC of TwConnect) ---
 
 
-def test_htbs_record_names_molo1_and_htas1():
+def test_htbs_record_names_MOLO1_and_htas1():
     record = PipelineRecord.load()
     assert (record.prefix, record.gate, record.transfer) == ("ht", "MOLO1", "gitlab:htas1")
-    assert record.gate_alias == "molo1"
+    assert record.gate_alias == "MOLO1"
     assert record.transfer_repository("synthcase") == "gitlab:htas1/ht-synthcase"
 
 

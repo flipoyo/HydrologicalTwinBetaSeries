@@ -75,11 +75,11 @@ class PipelineRecord:
 
     ``state`` is the release tag of a Merkle root, written by ``cgitsync release freeze``;
     ``""`` means no release yet. ``gate`` is the GATE htbs asks when X passed none and holds an
-    adminSys-secrets key, as adminSys-secrets names it (``MOLO1``); its ssh alias is its lower
-    case (``molo1``). ``transfer`` is ``provider:owner`` (``gitlab:htas1``): a twin htbs cannot
+    adminSys-secrets key, as adminSys-secrets names it, always in capitals (``MOLO1``); it is also
+    its ssh alias. ``transfer`` is ``provider:owner`` (``gitlab:htas1``): a twin htbs cannot
     serve from a GATE is sent to ``transfer/PREFIX-NAME``. ``secrets`` is the repository that
     holds the GATE ids, ``provider:owner/repository`` (``github:flipoyo/adminSys-secrets``); htbs
-    only lists the file names of its clone, and never opens one.
+    never reads it.
 
     Raises:
         TwinNameError: a field that is not a str or breaks its rule.
@@ -169,8 +169,8 @@ class PipelineRecord:
 
     @property
     def gate_alias(self) -> str:
-        """The ssh alias of the default GATE: ``gate`` in lower case (``MOLO1`` gives ``molo1``)."""
-        return self.gate.lower()
+        """The ssh alias of the default GATE: its name, always in capitals (``MOLO1``)."""
+        return self.gate
 
     def transfer_repository(self, name: str) -> str:
         """``transfer/PREFIX-NAME`` (``gitlab:htas1/ht-synthcase``), where a twin goes with no GATE.

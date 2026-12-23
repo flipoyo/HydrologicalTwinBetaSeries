@@ -22,7 +22,7 @@ NOW = datetime(2026, 12, 23, 10, 15, 0, tzinfo=timezone.utc)
 TS = "htbs-20261223101500"
 PARTS = CgsParts(
     pipeline="gitlab:htas1/ht-synthcase-pipeline",
-    local="molo1:htbs-20261223101500/ht-synthcase",
+    local="MOLO1:htbs-20261223101500/ht-synthcase",
     cgs="gitlab:htas1/ht-synthcase",
 )
 STATE = "ht-synthcase-1.gts"
@@ -36,7 +36,7 @@ project = { name = "ht-synthcase", default_branch = "HT-BETA" }
 repos = [
     { repository = "gitlab:htas1/ht-synthcase", fallback_branch = "main" },
     { repository = "gitlab:htas1/ht-synthcase-pipeline", relative_path = ".pipeline", fallback_branch = "main", private = true },
-    { repository = "molo1:htbs-20261223101500/ht-synthcase", relative_path = ".local", fallback_branch = "main", private = true, writable = true },
+    { repository = "MOLO1:htbs-20261223101500/ht-synthcase", relative_path = ".local", fallback_branch = "main", private = true, writable = true },
 ]
 """
 
@@ -50,7 +50,7 @@ PIPELINE = {
     "fallback_branch": "main",
 }
 ENV_VALUES = {
-    "gate": "molo1",
+    "gate": "MOLO1",
     "tw": "ht-synthcase",
     "twx": "synthcase-1",
     "i": 1,
@@ -147,11 +147,11 @@ def test_find_or_make_makes_the_space_ignoring_the_umask(home: Path):
 
 def test_find_or_make_finds_the_same_space_again(home: Path):
     first = LocalSpace.find_or_make(home, NOW)
-    first.env_path.write_text('gate = "molo1"\n')
+    first.env_path.write_text('gate = "MOLO1"\n')
     again = LocalSpace.find_or_make(home, NOW + timedelta(days=1))
     assert again == first
     assert [p.name for p in (home / ".cgs").iterdir()] == [TS]
-    assert first.read_env() == {"gate": "molo1"}
+    assert first.read_env() == {"gate": "MOLO1"}
 
 
 def test_find_or_make_remakes_missing_entries_and_never_chmods_what_exists(home: Path):
@@ -305,7 +305,7 @@ def test_render_env_writes_the_header_scalars_in_order_then_the_tables():
     lines = text.splitlines()
     assert lines[0] == "# env.toml of the htbs local space, written by htbs tw-connect; no secret, no e-mail."
     assert lines[1:11] == [
-        'gate = "molo1"',
+        'gate = "MOLO1"',
         'tw = "ht-synthcase"',
         'twx = "synthcase-1"',
         "i = 1",
@@ -375,11 +375,11 @@ def test_write_served_keeps_a_state_with_the_same_bytes(space: LocalSpace):
     _serve(space)
     state = space.cgitsync_dir / STATE
     inode = state.stat().st_ino
-    space.write_served(state=STATE, gts=GTS, cgs="# again\n", env=LocalSpace.render_env({"gate": "molo2"}))
+    space.write_served(state=STATE, gts=GTS, cgs="# again\n", env=LocalSpace.render_env({"gate": "MOLO2"}))
     assert state.stat().st_ino == inode
     assert _mode(state) == 0o400
     assert space.cgs_path.read_text() == "# again\n"
-    assert space.read_env() == {"gate": "molo2"}
+    assert space.read_env() == {"gate": "MOLO2"}
 
 
 def test_write_served_refuses_a_state_with_other_bytes_before_any_write(space: LocalSpace):

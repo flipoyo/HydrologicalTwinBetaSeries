@@ -4,7 +4,7 @@ Asked only when stdin and stdout are a terminal (:func:`is_interactive`); otherw
 plain behaviour and exit codes. Questions go to stderr, so that stdout stays the product.
 
 sshKeyGen (``genkey``) is imported here, inside the function, so that ``htbs --help`` and every
-non-interactive run need no genkey. adminSys is not used: htbs knows adminSys-secrets alone. The master password is never asked by htbs: it
+non-interactive run need no genkey. Neither adminSys nor adminSys-secrets is read here. The master password is never asked by htbs: it
 is typed into genkey's own prompt, which :func:`create_ukey` runs in this process.
 
 This module imports no other HTBS module.
@@ -13,23 +13,17 @@ This module imports no other HTBS module.
 from __future__ import annotations
 
 import logging
-import os
-import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Final, TextIO
 
-__all__ = ["Prompter", "SECRETS_DIR_VAR", "create_ukey", "is_interactive", "known_gates"]
+__all__ = ["Prompter", "create_ukey", "is_interactive"]
 
 _log = logging.getLogger(__name__)
 
 _YES: Final = ("y", "yes", "o", "oui")
 _NO: Final = ("n", "no", "non")
-SECRETS_DIR_VAR: Final = "ADMINSYS_SECRETS"
-"""The environment variable that names the clone of adminSys-secrets."""
-_GATE_FILE: Final = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")
 
 
 def is_interactive(stdin: TextIO | None = None, stdout: TextIO | None = None) -> bool:
@@ -70,30 +64,6 @@ class Prompter:
             if answer in _NO:
                 return False
             self._say("Please answer y or n.\n")
-
-    def choose(self, question: str, options: Sequence[str], default: str) -> str:
-        """One of ``options`` or any typed value; an empty answer is ``default``."""
-        if options:
-            self._say(f"{question}: " + ", ".join(options) + "\n")
-        return self.text(question, default)
-
-
-def known_gates(secrets_dir: Path | str | None = None) -> tuple[str, ...]:
-    """The names of the GATEs adminSys-secrets holds, in capitals, or ``()`` when there is no clone to look in.
-
-    adminSys-secrets holds one file ``hosts/NAME.toml`` per GATE. git-crypt hides the contents, not
-    the names, so htbs lists the file names of the clone in ``secrets_dir`` (default: the folder
-    ``$ADMINSYS_SECRETS``) and **opens no file**: no address, no login is ever read. A name is kept
-    when it is an upper case host name (``MOLO1``); its ssh alias is its lower case (``molo1``).
-    """
-    base = secrets_dir if secrets_dir is not None else os.environ.get(SECRETS_DIR_VAR)
-    if not base:
-        return ()
-    try:
-        files = sorted((Path(base) / "hosts").glob("*.toml"))
-    except OSError:
-        return ()
-    return tuple(f.stem for f in files if _GATE_FILE.fullmatch(f.stem))
 
 
 def create_ukey(email: str, gate: str, host: str, main: Callable[[list[str]], int] | None = None) -> int:

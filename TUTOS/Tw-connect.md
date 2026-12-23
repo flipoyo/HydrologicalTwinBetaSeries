@@ -61,9 +61,9 @@ Space. Run the next command from this folder.
 pixi run htbs tw-connect synthcase
 ```
 
-On a terminal, htbs asks what it needs: the GATE (`GATE [MOLO1]`, press
-Enter), your e-mail, and, if you have no key yet, whether to make
-one. Answer `Y` and you are asked, once, to choose a master password. You
+On a terminal, htbs asks one thing: `Enter your email`. The GATE is `MOLO1`
+(host names are always in capitals). If you have no key yet, htbs first tries
+the public twin (3a), and asks for your e-mail only if the twin is private. You
 never type a command for the key: htbs does it.
 
 htbs first checks who you are (the KYC, Know Your Consumer), with no
@@ -92,11 +92,12 @@ never lets it, and answers instead:
 Private twin only, you must present a ukey.
 ```
 
-With no ukey, htbs prints the `genkey create` command that makes one (exit
-3): run step 2 again on a terminal, answer `Y`, and genkey asks you to choose a
-master password. With a ukey, htbs goes on with `MOLO1` and genkey asks your
-master password. To be served by the
-GATE instead, run step 2 again and answer `Y` to the key.
+With no ukey, htbs asks `Enter your email` on a terminal, and nothing else. It
+then makes the key for you, and genkey asks you to choose a master password.
+You type no command. An empty answer stops htbs (exit 3). Without a terminal,
+htbs prints the `genkey create` command instead. With a ukey, htbs goes on with `MOLO1` and
+genkey asks your master password. A twin you can clone is
+public: no key is needed.
 
 ### 3b. The GATE does not know your key yet (exit 3)
 
@@ -124,8 +125,8 @@ Served, htbs prints:
 served: synthcase-1 (ht-synthcase, i = 1, branch HT-BETA)
 state: /home/you/.cgs/htbs-20261223101500/.cgitsync/ht-synthcase-1.gts, merkle root <64 hexadecimal digits>
 local space: /home/you/.cgs/htbs-20261223101500
-twin: molo1:/home/synthcase-1
-open it: code --remote ssh-remote+molo1 /home/synthcase-1
+twin: MOLO1:/home/synthcase-1
+open it: code --remote ssh-remote+MOLO1 /home/synthcase-1
 operating space: /home/you/.cgs/ht-synthcase-20261223101601
 go there: cd /home/you/.cgs/ht-synthcase-20261223101601 && pixi run htas
 ```

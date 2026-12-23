@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.6.2
+# HydrologicalTwinBetaSeries v0.6.3
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -66,14 +66,14 @@ pixi run htbs tw-connect NAME [--gate ALIAS] [--email EMAIL]
 ```
 
 `ALIAS` is the `Host` name of the GATE in your own `~/.ssh/config`, never
-an address. Without `--gate`, htbs asks `molo1`, the default GATE of the
+an address. Without `--gate`, htbs asks `MOLO1`, the default GATE of the
 demo, if your machine holds a key to adminSys-secrets. `--email` is the e-mail of your UniversalKey, the store where
 genkey keeps your ssh keys; htbs passes it to genkey and never stores it.
 Add `--dry-run` to see each step as plain bash, with nothing run and
 nothing written:
 
 ```bash
-pixi run htbs tw-connect synthcase --gate molo1 --dry-run
+pixi run htbs tw-connect synthcase --gate MOLO1 --dry-run
 ```
 
 htbs first checks who you are (KYC), through genkey and with no password.

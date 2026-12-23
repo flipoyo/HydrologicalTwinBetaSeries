@@ -66,11 +66,11 @@ RECORD = PipelineRecord(
 TWIN = TwinName(RECORD, "synthcase")
 NOW = datetime(2026, 12, 23, 10, 15, 0, tzinfo=timezone.utc)
 TS = "htbs-20261223101500"
-GATE = "molo1"
+GATE = "MOLO1"
 HOST = "laptop"
 EMAIL = "me@example.org"
 PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOs0bzF1cGs1c2Vjb25kbGluZXRlc3Q me@laptop"
-SSH_ARGV = ["ssh", "-o", "ConnectTimeout=15", "molo1", "tw-connect", "synthcase"]
+SSH_ARGV = ["ssh", "-o", "ConnectTimeout=15", "MOLO1", "tw-connect", "synthcase"]
 FAKE_ROOT = "a" * 64
 FAKE_GTS = '[tree_integrity]\nmerkle_root = "' + FAKE_ROOT + '"\n'
 
@@ -105,14 +105,14 @@ def transfer_text(home, reason="no UniversalKey on this machine"):
 GENKEY_COMMAND = """\
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
 # Make one, then run htbs tw-connect synthcase again:
-genkey create --universal --email EMAIL --server molo1 --host laptop
+genkey create --universal --email EMAIL --server MOLO1 --host laptop
 """
 I1 = """\
-# htbs tw-connect synthcase: registration request for the ORX of molo1.
+# htbs tw-connect synthcase: registration request for the ORX of MOLO1.
 # Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
 kind = "tw-connect"
 name = "synthcase"
-gate = "molo1"
+gate = "MOLO1"
 public_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... me@laptop",
 ]
@@ -133,10 +133,10 @@ install -m 0600 /dev/null "$LOCAL/name.cgs"
 # 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to gitlab:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
-# 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)
+# 3. the GATE: --gate, else env.toml, else MOLO1 with an adminSys-secrets key (crypt), else transfer (exit 4)
 # 4. no public line, or a key the GATE refuses: send the registration request to ORX (exit 3)
 # 5. served: the GATE answers I2, one TOML document on stdout
-ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
+ssh -o ConnectTimeout=15 MOLO1 tw-connect synthcase
 # 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
 # 7. the Operating Space, in $HOME/.cgs; a DEVX bootstraps synthcase-dev-beta.cgs instead
 cgitsync bootstrap "$LOCAL/.config/synthcase.cgs" ht-synthcase
@@ -211,7 +211,7 @@ def answer_dict(**changes):
         "i": 1,
         "branch": "HT-BETA",
         "pipeline": "gitlab:htas1/ht-synthcase-pipeline",
-        "local": "molo1:htbs-20261223101500/ht-synthcase",
+        "local": "MOLO1:htbs-20261223101500/ht-synthcase",
         "cgs": "gitlab:htas1/ht-synthcase",
         "home": "/home/synthcase-1",
         "host_ts": TS,
@@ -316,13 +316,13 @@ def test_complexgitsync_is_imported_inside_check_state_only():
     assert len(inner) == 1
 
 
-@pytest.mark.parametrize("alias", ["molo1", "MOLO1", "gate_2", "x"])
+@pytest.mark.parametrize("alias", ["MOLO1", "MOLO1", "gate_2", "x"])
 def test_gate_alias_pattern_takes_a_bare_ssh_host(alias):
     assert GATE_ALIAS_PATTERN.fullmatch(alias)
 
 
 @pytest.mark.parametrize(
-    "alias", ["molo1.example.org", "me@molo1", "molo1:22", "-oProxyCommand=x", "", "10.0.0.1", "a b"]
+    "alias", ["MOLO1.example.org", "me@MOLO1", "MOLO1:22", "-oProxyCommand=x", "", "10.0.0.1", "a b"]
 )
 def test_gate_session_refuses_what_is_not_a_bare_alias(alias):
     with pytest.raises(ValueError):
@@ -359,14 +359,14 @@ def test_a_secrets_key_and_no_gate_asks_the_default_gate_of_the_record(home):
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
     assert ssh_call(runner)[0] == SSH_ARGV
     space = LocalSpace.find(home)
-    assert space.read_env()["gate"] == "molo1"
+    assert space.read_env()["gate"] == "MOLO1"
 
 
 def test_a_given_gate_wins_over_the_default_gate(home):
-    ssh = completed(["ssh", "-o", "ConnectTimeout=15", "htb1", "tw-connect", "synthcase"], 255, "", "x")
+    ssh = completed(["ssh", "-o", "ConnectTimeout=15", "HTB1", "tw-connect", "synthcase"], 255, "", "x")
     runner = FakeRunner(where=WHERE_CRYPT, ssh=ssh)
-    assert tw_connect(home, runner, io.StringIO(), gate="htb1").run() == EXIT_GATE
-    assert ssh_call(runner)[0][3] == "htb1"
+    assert tw_connect(home, runner, io.StringIO(), gate="HTB1").run() == EXIT_GATE
+    assert ssh_call(runner)[0][3] == "HTB1"
 
 
 def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
@@ -380,7 +380,7 @@ def test_genkey_command_quotes_the_email():
     request = RegistrationRequest(TWIN, GATE, HOST, email="it's me@example.org")
     assert request.render().splitlines()[-1] == (
         "genkey create --universal --email 'it'\"'\"'s me@example.org' "
-        "--server molo1 --host laptop"
+        "--server MOLO1 --host laptop"
     )
     assert RegistrationRequest(TWIN, GATE, HOST).render() == GENKEY_COMMAND
 
@@ -394,14 +394,14 @@ def test_registration_request_i1_has_one_line_per_public_line_and_parses():
     keys = (PUBLIC, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7== me@laptop")
     text = RegistrationRequest(TWIN, GATE, HOST, EMAIL, keys).render()
     assert tomllib.loads(text) == {
-        "kind": "tw-connect", "name": "synthcase", "gate": "molo1", "public_keys": list(keys),
+        "kind": "tw-connect", "name": "synthcase", "gate": "MOLO1", "public_keys": list(keys),
     }
     assert EMAIL not in text
 
 
 @pytest.mark.parametrize(
     "changes",
-    [{"gate": "molo1.example.org"}, {"host": ""}, {"host": "a b"}, {"public_keys": ["x"]},
+    [{"gate": "MOLO1.example.org"}, {"host": ""}, {"host": "a b"}, {"public_keys": ["x"]},
      {"public_keys": ("a\nb",)}, {"twin": "synthcase"}],
 )
 def test_registration_request_refuses_bad_fields(changes):
@@ -412,7 +412,7 @@ def test_registration_request_refuses_bad_fields(changes):
 
 
 def test_a_key_the_gate_refuses_prints_i1_and_exits_3(home):
-    denied = completed(SSH_ARGV, 255, "", "as-usrx@molo1: Permission denied (publickey).\n")
+    denied = completed(SSH_ARGV, 255, "", "as-usrx@MOLO1: Permission denied (publickey).\n")
     runner, out = FakeRunner(ssh=denied), io.StringIO()
     assert tw_connect(home, runner, out).run() == EXIT_REGISTER
     assert out.getvalue() == I1.replace("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... me@laptop", PUBLIC)
@@ -426,8 +426,8 @@ def test_a_key_the_gate_refuses_prints_i1_and_exits_3(home):
         (subprocess.TimeoutExpired(SSH_ARGV, SSH_TIMEOUT), "timeout"),
         (FileNotFoundError("ssh"), "unreachable"),
         (PermissionError("ssh"), "unreachable"),
-        (completed(SSH_ARGV, 255, "", "ssh: Could not resolve hostname molo1\n"), "unreachable"),
-        (completed(SSH_ARGV, 255, "", "ssh: connect to host molo1 port 22: Connection timed out\n"),
+        (completed(SSH_ARGV, 255, "", "ssh: Could not resolve hostname MOLO1\n"), "unreachable"),
+        (completed(SSH_ARGV, 255, "", "ssh: connect to host MOLO1 port 22: Connection timed out\n"),
          "unreachable"),
         (completed(SSH_ARGV, 1, "", "asys: tw-connect synthcase: no such twin\n"), "refused"),
         (completed(SSH_ARGV, 2, "", ""), "refused"),
@@ -503,7 +503,7 @@ def test_served_sends_the_argv_checks_state_writes_the_answer_and_prints_the_sum
     assert cgs_text == LocalSpace.render_cgs(
         CgsParts(
             pipeline="gitlab:htas1/ht-synthcase-pipeline",
-            local="molo1:htbs-20261223101500/ht-synthcase",
+            local="MOLO1:htbs-20261223101500/ht-synthcase",
             cgs="gitlab:htas1/ht-synthcase",
         ),
         project="ht-synthcase",
@@ -515,7 +515,7 @@ def test_served_sends_the_argv_checks_state_writes_the_answer_and_prints_the_sum
     assert [(r["repository"], r.get("relative_path")) for r in cgs["repos"]] == [
         ("gitlab:htas1/ht-synthcase", None),
         ("gitlab:htas1/ht-synthcase-pipeline", ".pipeline"),
-        ("molo1:htbs-20261223101500/ht-synthcase", ".local"),
+        ("MOLO1:htbs-20261223101500/ht-synthcase", ".local"),
     ]
 
     env_text = (root / "env.toml").read_text(encoding="utf-8")
@@ -539,8 +539,8 @@ def test_served_sends_the_argv_checks_state_writes_the_answer_and_prints_the_sum
         "served: synthcase-1 (ht-synthcase, i = 1, branch HT-BETA)\n"
         f"state: {root}/.cgitsync/ht-synthcase-1.gts, merkle root {FAKE_ROOT}\n"
         f"local space: {root}\n"
-        "twin: molo1:/home/synthcase-1\n"
-        "open it: code --remote ssh-remote+molo1 /home/synthcase-1\n"
+        "twin: MOLO1:/home/synthcase-1\n"
+        "open it: code --remote ssh-remote+MOLO1 /home/synthcase-1\n"
         f"operating space: {home / '.cgs' / 'ht-synthcase-20261223101601'}\n"
         f"go there: cd {home / '.cgs' / 'ht-synthcase-20261223101601'}\n"
     )
@@ -551,7 +551,7 @@ def test_the_gate_is_read_back_from_env_toml_on_the_second_run(home):
     runner, out = FakeRunner(ssh=served()), io.StringIO()
     assert tw_connect(home, runner, out, gate=None).run() == EXIT_SERVED
     assert ssh_call(runner) == (SSH_ARGV, SSH_TIMEOUT)
-    assert "twin: molo1:/home/synthcase-1\n" in out.getvalue()
+    assert "twin: MOLO1:/home/synthcase-1\n" in out.getvalue()
     state = space_root(home) / ".cgitsync" / "ht-synthcase-1.gts"
     assert state.read_text(encoding="utf-8") == FAKE_GTS
 
@@ -559,9 +559,9 @@ def test_the_gate_is_read_back_from_env_toml_on_the_second_run(home):
 def test_gate_option_wins_over_the_kept_one(home):
     assert tw_connect(home, FakeRunner(ssh=served()), io.StringIO()).run() == EXIT_SERVED
     runner = FakeRunner(ssh=served())
-    assert tw_connect(home, runner, io.StringIO(), gate="molo2").run() == EXIT_SERVED
-    assert ssh_call(runner)[0] == ["ssh", "-o", "ConnectTimeout=15", "molo2", "tw-connect", "synthcase"]
-    assert tomllib.loads((space_root(home) / "env.toml").read_text())["gate"] == "molo2"
+    assert tw_connect(home, runner, io.StringIO(), gate="MOLO2").run() == EXIT_SERVED
+    assert ssh_call(runner)[0] == ["ssh", "-o", "ConnectTimeout=15", "MOLO2", "tw-connect", "synthcase"]
+    assert tomllib.loads((space_root(home) / "env.toml").read_text())["gate"] == "MOLO2"
 
 
 def test_a_next_state_adds_its_state_file_and_keeps_the_first(home):
@@ -602,7 +602,7 @@ BAD_ANSWERS = [
     ("state of another i", answer_dict(state="ht-synthcase-2.gts")),
     ("branch unknown", answer_dict(branch="feature")),
     ("pipeline bad", answer_dict(pipeline="htas1/ht-synthcase-pipeline")),
-    ("local bad", answer_dict(local="molo1")),
+    ("local bad", answer_dict(local="MOLO1")),
     ("cgs bad", answer_dict(cgs="gitlab:ht-synthcase")),
     ("home wrong", answer_dict(home="/data/synthcase-1")),
     ("host_ts bad", answer_dict(host_ts="htbs-2026")),
@@ -645,7 +645,7 @@ def test_answer_parse_reads_i2_and_ignores_an_unknown_key():
     assert answer.twin_state == TWIN.state(1)
     assert answer.parts == CgsParts(
         pipeline="gitlab:htas1/ht-synthcase-pipeline",
-        local="molo1:htbs-20261223101500/ht-synthcase",
+        local="MOLO1:htbs-20261223101500/ht-synthcase",
         cgs="gitlab:htas1/ht-synthcase",
     )
     assert Answer.from_dict(answer.to_dict(), TWIN) == answer
@@ -698,7 +698,7 @@ def test_no_gate_runs_only_the_kyc_and_asks_no_password(home):
     assert_nothing_written(home)
 
 
-@pytest.mark.parametrize("gate", ["molo1.example.org", "me@molo1", "-oProxyCommand=sh"])
+@pytest.mark.parametrize("gate", ["MOLO1.example.org", "me@MOLO1", "-oProxyCommand=sh"])
 def test_a_gate_that_is_not_a_bare_alias_exits_2(home, gate):
     runner = FakeRunner(ssh=served())
     assert tw_connect(home, runner, io.StringIO(), gate=gate).run() == EXIT_USAGE
@@ -708,7 +708,7 @@ def test_a_gate_that_is_not_a_bare_alias_exits_2(home, gate):
 
 def test_a_bad_gate_kept_in_env_toml_exits_2(home):
     root = LocalSpace.find_or_make(home, NOW).root
-    (root / "env.toml").write_text('gate = "molo1.example.org"\n', encoding="utf-8")
+    (root / "env.toml").write_text('gate = "MOLO1.example.org"\n', encoding="utf-8")
     runner = FakeRunner(ssh=served())
     assert tw_connect(home, runner, io.StringIO(), gate=None).run() == EXIT_USAGE
     assert runner.calls == []
@@ -793,7 +793,7 @@ def test_dry_run_with_a_local_space_names_it_and_writes_nothing(tmp_path, monkey
 def test_dry_run_with_no_gate_writes_gate(home):
     out = io.StringIO()
     assert tw_connect(home, FakeRunner(), out, gate=None, email=None, dry_run=True).run() == EXIT_SERVED
-    assert out.getvalue() == DRY_RUN.replace("=15 molo1 tw-connect", "=15 GATE tw-connect")
+    assert out.getvalue() == DRY_RUN.replace("=15 MOLO1 tw-connect", "=15 GATE tw-connect")
     bash_accepts(out.getvalue())
 
 
@@ -803,7 +803,7 @@ def test_dry_run_reads_the_gate_kept_in_env_toml(home):
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     out = io.StringIO()
     assert tw_connect(home, FakeRunner(), out, gate=None, dry_run=True).run() == EXIT_SERVED
-    assert "ssh -o ConnectTimeout=15 molo1 tw-connect synthcase\n" in out.getvalue()
+    assert "ssh -o ConnectTimeout=15 MOLO1 tw-connect synthcase\n" in out.getvalue()
     assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
 
@@ -811,7 +811,7 @@ def test_script_refuses_a_bad_name_or_gate():
     with pytest.raises(TwinNameError):
         TwConnect(name="Bad").script(None, GATE)
     with pytest.raises(ValueError):
-        TwConnect(name="synthcase").script(None, "molo1;rm")
+        TwConnect(name="synthcase").script(None, "MOLO1;rm")
     assert TwConnect(name="synthcase").script(None, GATE) == DRY_RUN
 
 
@@ -941,7 +941,7 @@ def test_served_with_the_real_check_refuses_a_bad_state(home, real_state, bad):
 # -- the interactive KYC: what X left out is asked, the UniversalKey is made in this process ---------
 
 
-def ask_connect(home, runner, answers, *, made=None, gates=(), **changes):
+def ask_connect(home, runner, answers, *, made=None, **changes):
     from HydrologicalTwinBetaSeries.interactive import Prompter
 
     queue, asked = list(answers), []
@@ -957,52 +957,59 @@ def ask_connect(home, runner, answers, *, made=None, gates=(), **changes):
     out = io.StringIO()
     changes.setdefault("gate", None)
     changes.setdefault("email", None)
-    run = tw_connect(
-        home, runner, out, prompter=Prompter(ask, io.StringIO()), gates=lambda: gates,
-        ukey_maker=maker, **changes
-    )
+    run = tw_connect(home, runner, out, prompter=Prompter(ask, io.StringIO()), ukey_maker=maker, **changes)
     return run, out, asked
 
 
-def test_interactive_asks_the_gate_and_the_email_then_serves(home):
+def test_interactive_with_a_ukey_asks_only_the_email_and_serves_with_the_default_gate(home):
     runner = FakeRunner(ssh=served())
-    run, out, asked = ask_connect(home, runner, ["", EMAIL], gates=("htb1", "molo1"))
+    run, out, asked = ask_connect(home, runner, [EMAIL])
     assert run.run() == EXIT_SERVED
-    assert asked == ["GATE [MOLO1]: ", "E-mail of your UniversalKey: "]
+    assert asked == ["Enter your email: "]
     assert runner.calls[1][0] == ["genkey", "list", "--public", "--email", EMAIL]
-    assert ssh_call(runner)[0] == SSH_ARGV
 
 
-def test_interactive_with_a_secrets_key_asks_only_the_email(home):
-    runner = FakeRunner(where=WHERE_CRYPT, ssh=served())
-    run, _, asked = ask_connect(home, runner, [EMAIL])
+def test_interactive_asks_nothing_when_the_email_is_given(home):
+    run, _, asked = ask_connect(home, FakeRunner(ssh=served()), [], email=EMAIL)
     assert run.run() == EXIT_SERVED
-    assert asked == ["E-mail of your UniversalKey: "]
+    assert asked == []
 
 
-def test_interactive_makes_the_ukey_then_asks_again_who_x_is(home):
-    made = []
-    runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], ssh=served())
-    run, _, _ = ask_connect(home, runner, ["", "", EMAIL], made=made)
-    assert run.run() == EXIT_SERVED
-    assert made == [(EMAIL, "molo1", HOST)]
-    assert [argv[:2] for argv, _ in runner.calls[:2]] == [["genkey", "where"]] * 2
-
-
-def test_interactive_declining_the_ukey_transfers(home):
+def test_interactive_with_no_ukey_tries_the_public_twin_first_and_asks_nothing(home):
     made = []
     runner = FakeRunner(where=WHERE_NONE)
-    run, out, _ = ask_connect(home, runner, ["", "n"], made=made)
+    run, out, asked = ask_connect(home, runner, [], made=made)
     assert run.run() == EXIT_TRANSFER
-    assert made == []
+    assert asked == [] and made == []
     assert out.getvalue() == transfer_text(home)
 
 
-def test_interactive_refuses_a_gate_that_is_not_a_bare_alias(home):
-    runner = FakeRunner()
-    run, _, _ = ask_connect(home, runner, ["me@molo1"])
-    assert run.run() == EXIT_USAGE
-    assert [argv[:2] for argv, _ in runner.calls] == [["genkey", "where"]]
+def test_interactive_private_twin_asks_only_the_email_and_makes_the_ukey(home):
+    made = []
+    runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], clone=128, clone_error=PRIVATE_ERROR, ssh=served())
+    run, out, asked = ask_connect(home, runner, [EMAIL], made=made)
+    assert run.run() == EXIT_SERVED
+    assert asked == ["Enter your email: "]
+    assert made == [(EMAIL, "MOLO1", HOST)]
+    assert out.getvalue().startswith(PRIVATE_TWIN)
+    assert "genkey create" not in out.getvalue()  # htbs makes the key itself: no command to copy
+
+
+def test_interactive_private_twin_with_no_email_exits_3_and_makes_nothing(home):
+    made = []
+    runner = FakeRunner(where=WHERE_NONE, clone=128, clone_error=PRIVATE_ERROR)
+    run, out, _ = ask_connect(home, runner, [""], made=made)
+    assert run.run() == EXIT_REGISTER
+    assert made == []
+    assert out.getvalue() == PRIVATE_TWIN
+
+
+def test_interactive_private_twin_uses_the_gate_given(home):
+    made = []
+    runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], clone=128, clone_error=PRIVATE_ERROR, ssh=served())
+    run, _, _ = ask_connect(home, runner, [], made=made, gate="HTB1", email=EMAIL)
+    run.run()
+    assert made == [(EMAIL, "HTB1", HOST)]
 
 
 # -- the public twin is cloned over https; the Operating Space is bootstrapped from .config/ -----------
@@ -1157,7 +1164,7 @@ def test_a_private_twin_with_no_ukey_says_so_and_prints_ukey_create(home):
     text = out.getvalue()
     assert text.startswith(PRIVATE_TWIN)
     assert "ukey: none on this machine, so ukey create:" in text
-    assert text.splitlines()[-1].startswith("genkey create --universal --email EMAIL --server molo1")
+    assert text.splitlines()[-1].startswith("genkey create --universal --email EMAIL --server MOLO1")
     assert [c[0][0] for c in runner.calls] == ["genkey", "env"]
 
 

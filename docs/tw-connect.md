@@ -60,7 +60,8 @@ record also gives the branches the GATE may serve (`default_branch`
 tag of a Merkle root, written by `cgitsync release freeze`, and it leads
 straight to a GitTree State. It is empty (`""`) until the first release.
 Its field `gate` (`MOLO1`) is the GATE asked by default, named as
-adminSys-secrets names its hosts; its ssh alias is its lower case, `molo1`.
+adminSys-secrets names its hosts, always in capitals. It is also the ssh alias
+(`Host MOLO1`).
 Its field `transfer` (`gitlab:htas1`) is where a twin goes when htbs asks no
 GATE: `transfer/PREFIX-NAME`, `gitlab:htas1/ht-synthcase`. Its field `secrets`
 (`github:flipoyo/adminSys-secrets`) names the repository that holds the GATE ids.
@@ -103,7 +104,7 @@ the help; `htbs` alone prints the help and exits 2.
      repository over https into `$HOME/.cgs/PREFIX-NAME` (never over an
      existing folder), prints the transfer (§6) and exits 4.
    - No GATE given: with a `crypt` key, htbs asks the record's GATE,
-     `molo1`; without one, it prints the transfer and exits 4.
+     `MOLO1`; without one, it prints the transfer and exits 4.
 6. **Who X is.** Run `genkey list --public --email EMAIL`: X types the
    master password into genkey, never into htbs. No public line prints the
    genkey command and exits 3.
@@ -172,7 +173,7 @@ project = { name = "ht-synthcase", default_branch = "HT-BETA" }
 repos = [
     { repository = "gitlab:htas1/ht-synthcase", fallback_branch = "main" },
     { repository = "gitlab:htas1/ht-synthcase-pipeline", relative_path = ".pipeline", fallback_branch = "main", private = true },
-    { repository = "molo1:htbs-20261223101500/ht-synthcase", relative_path = ".local", fallback_branch = "main", private = true, writable = true },
+    { repository = "MOLO1:htbs-20261223101500/ht-synthcase", relative_path = ".local", fallback_branch = "main", private = true, writable = true },
 ]
 ```
 
@@ -182,7 +183,7 @@ writable). `env.toml`, after the same run:
 
 ```toml
 # env.toml of the htbs local space, written by htbs tw-connect; no secret, no e-mail.
-gate = "molo1"
+gate = "MOLO1"
 tw = "ht-synthcase"
 twx = "synthcase-1"
 i = 1
@@ -209,14 +210,15 @@ htbs writes nothing on the GATE. The answer names two places there:
 - `home`, `/home/TWX` (`/home/synthcase-1`): where the twin is delivered to
   X;
 - `host_ts`, `htbs-<TS>` (`htbs-20261223101500`): the GATE's own HTBS
-  space, which the `.local` part names (`molo1:htbs-20261223101500/ht-synthcase`).
+  space, which the `.local` part names (`MOLO1:htbs-20261223101500/ht-synthcase`).
 
-**On a terminal** (stdin and stdout, not `--dry-run`), htbs asks what you
-left out: the GATE (`molo1` by default, the names of `hosts/*.toml` in your clone of
-adminSys-secrets, found by `$ADMINSYS_SECRETS`), the e-mail of your UniversalKey, and, with no
-UniversalKey, whether to make one now. It runs `genkey create --universal`
-in its own process; genkey asks the master password itself. Without a
-terminal, nothing is asked and the behaviour is the one above.
+**On a terminal** (stdin and stdout, not `--dry-run`), htbs asks one thing,
+`Enter your email`, the e-mail of your UniversalKey, when you gave no `--email`
+and a key is needed. The GATE is never asked: it is `--gate`, the one kept in
+`env.toml`, or the record's `MOLO1`. When a private twin and no UniversalKey
+call for one, htbs makes it itself, with `genkey create --universal` in its own
+process; genkey asks the master password itself. Without a terminal, nothing is
+asked and the behaviour is the one above.
 
 ## 6. The transfer, the registration request I1, and the genkey command
 
@@ -238,7 +240,7 @@ and follows the navigation tree of the ukey:
 
 | Your ukey | htbs does |
 |---|---|
-| none (`genkey where` lists no UniversalKey) | `ukey create`: prints the `genkey create --universal ...` command, exit 3 |
+| none (`genkey where` lists no UniversalKey) | `ukey create`. On a terminal htbs asks whether to make one, the e-mail and the GATE, then runs genkey itself (`interactive.create_ukey`, in its process); declined: exit 3. With no terminal it prints the `genkey create --universal ...` command, exit 3 |
 | present | `ukey passwd`: goes on with the default GATE, and genkey asks your master password |
 
 When the clone fails for another reason (exit 2),
@@ -256,7 +258,7 @@ word is X's short host name:
 ```bash
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
 # Make one, then run htbs tw-connect synthcase again:
-genkey create --universal --email you@example.org --server molo1 --host laptop
+genkey create --universal --email you@example.org --server MOLO1 --host laptop
 ```
 
 **A key the GATE does not know.** htbs prints the request I1, one TOML
@@ -264,11 +266,11 @@ block that X sends to ORX as it is. It holds one line per public line of
 `genkey list --public`, since a UniversalKey may hold several keys:
 
 ```toml
-# htbs tw-connect synthcase: registration request for the ORX of molo1.
+# htbs tw-connect synthcase: registration request for the ORX of MOLO1.
 # Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
 kind = "tw-connect"
 name = "synthcase"
-gate = "molo1"
+gate = "MOLO1"
 public_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop",
 ]
@@ -292,7 +294,7 @@ An unknown key is ignored. htbs checks them in this order:
 | `state` | string | equals `PREFIX-NAME-i.gts` | `"ht-synthcase-1.gts"` |
 | `branch` | string | the record's `default_branch` or `fallback_branch` | `"HT-BETA"` |
 | `pipeline` | string | a repository id `provider:owner/repository` | `"gitlab:htas1/ht-synthcase-pipeline"` |
-| `local` | string | a repository id | `"molo1:htbs-20261223101500/ht-synthcase"` |
+| `local` | string | a repository id | `"MOLO1:htbs-20261223101500/ht-synthcase"` |
 | `cgs` | string | a repository id | `"gitlab:htas1/ht-synthcase"` |
 | `home` | string | equals `/home/TWX` | `"/home/synthcase-1"` |
 | `host_ts` | string | `htbs-` and 14 digits | `"htbs-20261223101500"` |
@@ -324,8 +326,8 @@ Once written, htbs prints on stdout:
 served: synthcase-1 (ht-synthcase, i = 1, branch HT-BETA)
 state: /home/you/.cgs/htbs-20261223101500/.cgitsync/ht-synthcase-1.gts, merkle root <64 hexadecimal digits>
 local space: /home/you/.cgs/htbs-20261223101500
-twin: molo1:/home/synthcase-1
-open it: code --remote ssh-remote+molo1 /home/synthcase-1
+twin: MOLO1:/home/synthcase-1
+open it: code --remote ssh-remote+MOLO1 /home/synthcase-1
 ```
 
 ## 9. The dry run
@@ -335,7 +337,7 @@ runs nothing and writes nothing, not even the local space. It prints, on
 stdout, each step as plain bash:
 
 ```bash
-pixi run htbs tw-connect synthcase --gate molo1 --dry-run
+pixi run htbs tw-connect synthcase --gate MOLO1 --dry-run
 ```
 
 ```bash
@@ -352,10 +354,10 @@ install -m 0600 /dev/null "$LOCAL/name.cgs"
 # 2. KYC: genkey where lists the ukey and crypt files; no ukey: no GATE, transfer to gitlab:htas1/ht-synthcase (exit 4)
 genkey where
 genkey list --public --email EMAIL
-# 3. the GATE: --gate, else env.toml, else molo1 with an adminSys-secrets key (crypt), else transfer (exit 4)
+# 3. the GATE: --gate, else env.toml, else MOLO1 with an adminSys-secrets key (crypt), else transfer (exit 4)
 # 4. no public line, or a key the GATE refuses: send the registration request to ORX (exit 3)
 # 5. served: the GATE answers I2, one TOML document on stdout
-ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
+ssh -o ConnectTimeout=15 MOLO1 tw-connect synthcase
 # 6. check the Merkle root of STATE, then write .cgitsync/STATE (0400), name.cgs and env.toml in "$LOCAL"
 ```
 
@@ -379,10 +381,10 @@ install -m 0600 /dev/null "$LOCAL/name.cgs"
 genkey where
 genkey list --public --email you@example.org
 # 3a. no UniversalKey: make one
-genkey create --universal --email you@example.org --server molo1 --host laptop
+genkey create --universal --email you@example.org --server MOLO1 --host laptop
 # 3b. ssh says Permission denied: send ORX a request I1 (section 6) holding the lines of genkey list --public
 # 4. ask the GATE: its answer I2 is one TOML document
-ssh -o ConnectTimeout=15 molo1 tw-connect synthcase
+ssh -o ConnectTimeout=15 MOLO1 tw-connect synthcase
 ```
 
 Step 6 has no bash line: the dry run leaves it as a comment. By hand, it

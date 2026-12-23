@@ -13,7 +13,7 @@ from HydrologicalTwinBetaSeries import cli
 EPILOG = """\
 examples:
   pixi run htbs tw-connect synthcase --email me@example.org
-  pixi run htbs tw-connect synthcase --gate molo1 --email me@example.org
+  pixi run htbs tw-connect synthcase --gate MOLO1 --email me@example.org
   pixi run htbs tw-connect synthcase --dry-run
 
 exit codes: 0 served; 2 a problem on this machine (NAME, an option, the local space, genkey);
@@ -138,10 +138,10 @@ def test_usage_errors_exit_2(argv, capsys, fake_connect):
 
 
 def test_main_passes_every_option(fake_connect):
-    argv = ["tw-connect", "synthcase", "--gate", "molo1", "--email", "me@example.org", "--dry-run"]
+    argv = ["tw-connect", "synthcase", "--gate", "MOLO1", "--email", "me@example.org", "--dry-run"]
     assert cli.main(argv) == 0
     assert fake_connect.calls == [
-        {"name": "synthcase", "gate": "molo1", "email": "me@example.org", "dry_run": True, "prompter": None}
+        {"name": "synthcase", "gate": "MOLO1", "email": "me@example.org", "dry_run": True, "prompter": None}
     ]
 
 
@@ -165,7 +165,7 @@ def test_main_asks_questions_only_on_a_terminal(fake_connect, monkeypatch):
 @pytest.mark.parametrize("code", [0, 2, 3, 5])
 def test_main_returns_run_code(code, fake_connect):
     fake_connect.code = code
-    assert cli.main(["tw-connect", "synthcase", "--gate", "molo1"]) == code
+    assert cli.main(["tw-connect", "synthcase", "--gate", "MOLO1"]) == code
 
 
 def test_help_needs_no_connect(monkeypatch, capsys):
