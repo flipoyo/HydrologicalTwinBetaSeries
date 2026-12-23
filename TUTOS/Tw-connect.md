@@ -103,6 +103,10 @@ password, says whether you have a UniversalKey and a key to
 adminSys-secrets, the repository that knows the GATEs. Without `--gate`,
 htbs asks `molo1`, the default GATE of the demo, only if you hold that key.
 
+On a terminal, htbs asks for what you left out (the GATE, your e-mail) and,
+with no UniversalKey, offers to make one: answer `Y`, and genkey asks you
+to choose a master password. Without a terminal, or if you answer `n`:
+
 ### 4a. You have no UniversalKey yet (exit 4)
 
 htbs asks no GATE and sends you to the twin's public repository:

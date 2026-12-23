@@ -199,6 +199,13 @@ htbs writes nothing on the GATE. The answer names two places there:
 - `host_ts`, `htbs-<TS>` (`htbs-20261223101500`): the GATE's own HTBS
   space, which the `.local` part names (`molo1:htbs-20261223101500/ht-synthcase`).
 
+**On a terminal** (stdin and stdout, not `--dry-run`), htbs asks what you
+left out: the GATE (`molo1` by default, the names adminSys's inventory gives
+when it can be read), the e-mail of your UniversalKey, and, with no
+UniversalKey, whether to make one now. It runs `genkey create --universal`
+in its own process; genkey asks the master password itself. Without a
+terminal, nothing is asked and the behaviour is the one above.
+
 ## 6. The transfer, the registration request I1, and the genkey command
 
 **The transfer**, with exit 4. htbs asks no GATE and names the twin's
@@ -352,6 +359,8 @@ with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
 
 - It never runs asys, and never runs cgitsync, on X or on the GATE. It runs
   two programs, genkey and ssh, never through a shell.
+- It never asks the master password: genkey does, even when htbs runs genkey
+  in its own process.
 - It never opens `~/.cgs/.ukey/` and never reads a secret. The KYC, X's
   public lines and the adminSys-secrets key all come through genkey, and the
   master password is typed into genkey. htbs never reads adminSys-secrets.

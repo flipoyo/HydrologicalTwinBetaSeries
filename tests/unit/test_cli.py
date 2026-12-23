@@ -141,13 +141,25 @@ def test_main_passes_every_option(fake_connect):
     argv = ["tw-connect", "synthcase", "--gate", "molo1", "--email", "me@example.org", "--dry-run"]
     assert cli.main(argv) == 0
     assert fake_connect.calls == [
-        {"name": "synthcase", "gate": "molo1", "email": "me@example.org", "dry_run": True}
+        {"name": "synthcase", "gate": "molo1", "email": "me@example.org", "dry_run": True, "prompter": None}
     ]
 
 
 def test_main_defaults(fake_connect):
     assert cli.main(["tw-connect", "synthcase"]) == 0
-    assert fake_connect.calls == [{"name": "synthcase", "gate": None, "email": None, "dry_run": False}]
+    assert fake_connect.calls == [
+        {"name": "synthcase", "gate": None, "email": None, "dry_run": False, "prompter": None}
+    ]
+
+
+def test_main_asks_questions_only_on_a_terminal(fake_connect, monkeypatch):
+    from HydrologicalTwinBetaSeries import interactive
+
+    monkeypatch.setattr(interactive, "is_interactive", lambda *a: True)
+    assert cli.main(["tw-connect", "synthcase"]) == 0
+    assert isinstance(fake_connect.calls[-1]["prompter"], interactive.Prompter)
+    assert cli.main(["tw-connect", "synthcase", "--dry-run"]) == 0
+    assert fake_connect.calls[-1]["prompter"] is None
 
 
 @pytest.mark.parametrize("code", [0, 2, 3, 5])

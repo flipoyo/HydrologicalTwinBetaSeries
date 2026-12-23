@@ -154,7 +154,8 @@ class FakeRunner:
         argv = list(argv)
         self.calls.append((argv, timeout))
         if argv[:2] == ["genkey", "where"]:
-            return completed(argv, 0, self.where)
+            where = self.where.pop(0) if isinstance(self.where, list) and len(self.where) > 1 else self.where
+            return completed(argv, 0, where[0] if isinstance(where, list) else where)
         if argv[:2] == ["genkey", "list"]:
             return completed(argv, 0, self.listed)
         if argv[0] == "ssh":
@@ -900,3 +901,70 @@ def test_served_with_the_real_check_refuses_a_bad_state(home, real_state, bad):
     assert tw_connect(home, FakeRunner(ssh=served(data)), out, checker=check_state).run() == EXIT_GATE
     assert out.getvalue() == ""
     assert_nothing_written(home)
+
+
+# -- the interactive KYC: what X left out is asked, the UniversalKey is made in this process ---------
+
+
+def ask_connect(home, runner, answers, *, made=None, gates=(), **changes):
+    from HydrologicalTwinBetaSeries.interactive import Prompter
+
+    queue, asked = list(answers), []
+
+    def ask(question):
+        asked.append(question)
+        return queue.pop(0)
+
+    def maker(email, gate, host):
+        made.append((email, gate, host))
+        return 0
+
+    out = io.StringIO()
+    changes.setdefault("gate", None)
+    changes.setdefault("email", None)
+    run = tw_connect(
+        home, runner, out, prompter=Prompter(ask, io.StringIO()), gates=lambda: gates,
+        ukey_maker=maker, **changes
+    )
+    return run, out, asked
+
+
+def test_interactive_asks_the_gate_and_the_email_then_serves(home):
+    runner = FakeRunner(ssh=served())
+    run, out, asked = ask_connect(home, runner, ["", EMAIL], gates=("htb1", "molo1"))
+    assert run.run() == EXIT_SERVED
+    assert asked == ["GATE [molo1]: ", "E-mail of your UniversalKey: "]
+    assert runner.calls[1][0] == ["genkey", "list", "--public", "--email", EMAIL]
+    assert runner.calls[-1][0] == SSH_ARGV
+
+
+def test_interactive_with_a_secrets_key_asks_only_the_email(home):
+    runner = FakeRunner(where=WHERE_CRYPT, ssh=served())
+    run, _, asked = ask_connect(home, runner, [EMAIL])
+    assert run.run() == EXIT_SERVED
+    assert asked == ["E-mail of your UniversalKey: "]
+
+
+def test_interactive_makes_the_ukey_then_asks_again_who_x_is(home):
+    made = []
+    runner = FakeRunner(where=[WHERE_NONE, WHERE_ONE], ssh=served())
+    run, _, _ = ask_connect(home, runner, ["", "", EMAIL], made=made)
+    assert run.run() == EXIT_SERVED
+    assert made == [(EMAIL, "molo1", HOST)]
+    assert [argv[:2] for argv, _ in runner.calls[:2]] == [["genkey", "where"]] * 2
+
+
+def test_interactive_declining_the_ukey_transfers(home):
+    made = []
+    runner = FakeRunner(where=WHERE_NONE)
+    run, out, _ = ask_connect(home, runner, ["", "n"], made=made)
+    assert run.run() == EXIT_TRANSFER
+    assert made == []
+    assert out.getvalue() == TRANSFER_NO_UKEY
+
+
+def test_interactive_refuses_a_gate_that_is_not_a_bare_alias(home):
+    runner = FakeRunner()
+    run, _, _ = ask_connect(home, runner, ["me@molo1"])
+    assert run.run() == EXIT_USAGE
+    assert [argv[:2] for argv, _ in runner.calls] == [["genkey", "where"]]

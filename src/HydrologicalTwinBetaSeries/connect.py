@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, Literal, TextIO
 
+from .interactive import Prompter, create_ukey, known_gates
 from .local import LOCAL_PATTERN, CgsParts, LocalSpace, LocalSpaceError
 from .names import NAME_PATTERN, PipelineRecord, TwinName, TwinNameError, TwinState
 from .whois import Runner, Whois, WhoisError, run
@@ -473,6 +474,9 @@ class TwConnect:
     now: Callable[[], datetime] = _utc_now
     host: str | None = None
     out: TextIO | None = None
+    prompter: Prompter | None = None
+    gates: Callable[[], tuple[str, ...]] = known_gates
+    ukey_maker: Callable[[str, str, str], int] = create_ukey
 
     def run(self) -> int:
         """Run ``tw-connect`` and return one of the four ``EXIT_`` codes; never raises for its cases.
@@ -515,6 +519,12 @@ class TwConnect:
             kyc = Whois.kyc(self.runner)
         except WhoisError as exc:
             return self._stop(EXIT_USAGE, f"genkey: {exc}")
+        email = self.email
+        if self.prompter is not None:
+            asked = self._ask_missing(kyc, gate, email, record)
+            if isinstance(asked, int):
+                return self._stop(asked, "the UniversalKey could not be made")
+            kyc, gate, email = asked
         if not kyc.has_ukey:
             return self._transfer(twin, record, "no UniversalKey on this machine")
         if gate is None and kyc.has_crypt:
@@ -526,12 +536,12 @@ class TwConnect:
 
         # 6. whois(X): the public lines, the master password typed into genkey
         try:
-            whois = kyc.keys(self.email, self.runner)
+            whois = kyc.keys(email, self.runner)
         except WhoisError as exc:
             return self._stop(EXIT_USAGE, f"genkey: {exc}")
         host = self._host()
         if whois.public_key is None:
-            self._print(RegistrationRequest(twin, gate, host, self.email).render())
+            self._print(RegistrationRequest(twin, gate, host, email).render())
             return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
 
         # 7. ask the GATE
@@ -541,7 +551,7 @@ class TwConnect:
             return self._stop(EXIT_GATE, f"bad answer: {exc}")
         if isinstance(answer, Refused):
             if answer.reason == "unknown-key":
-                request = RegistrationRequest(twin, gate, host, self.email, whois.public_keys)
+                request = RegistrationRequest(twin, gate, host, email, whois.public_keys)
                 self._print(request.render())
                 return self._stop(EXIT_REGISTER, "the GATE does not know the key: request I1 printed")
             return self._stop(answer.exit_code, f"the GATE {gate}: {answer.reason}: {answer.detail}")
@@ -669,6 +679,39 @@ class TwConnect:
                 f"GATE {gate!r} from {source} is not a bare ssh alias ({GATE_ALIAS_PATTERN.pattern})"
             )
         return gate
+
+    def _ask_missing(
+        self, kyc: Whois, gate: str | None, email: str | None, record: PipelineRecord
+    ) -> tuple[Whois, str | None, str | None] | int:
+        """Interactive only: ask what X left out, and make the UniversalKey when X has none.
+
+        Asks the e-mail, the GATE (the record's by default) and, with no UniversalKey, whether to
+        make one with genkey. Returns the KYC (asked again after a new key), the GATE and the e-mail,
+        or genkey's exit code mapped to :data:`EXIT_USAGE` when the key could not be made.
+        """
+        prompter = self.prompter
+        assert prompter is not None
+        if gate is None and not kyc.has_crypt:
+            gate = prompter.choose("GATE", self.gates(), record.gate_alias)
+            if not GATE_ALIAS_PATTERN.fullmatch(gate):
+                _log.error("GATE %r is not a bare ssh alias", gate)
+                return EXIT_USAGE
+        if not kyc.has_ukey:
+            if not prompter.yes("No UniversalKey on this machine. Make one now with genkey?"):
+                return kyc, gate, email
+            email = email or prompter.text("E-mail of your UniversalKey")
+            if not email:
+                return EXIT_USAGE
+            if self.ukey_maker(email, gate or record.gate_alias, self._host()) != 0:
+                return EXIT_USAGE
+            try:
+                kyc = Whois.kyc(self.runner)
+            except WhoisError as exc:
+                _log.error("genkey: %s", exc)
+                return EXIT_USAGE
+        elif email is None:
+            email = prompter.text("E-mail of your UniversalKey") or None
+        return kyc, gate, email
 
     def _transfer(self, twin: TwinName, record: PipelineRecord, reason: str) -> int:
         """Print the transfer of ``twin`` to its public repository, and return :data:`EXIT_TRANSFER`."""

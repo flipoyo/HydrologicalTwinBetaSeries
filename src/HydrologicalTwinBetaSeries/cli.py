@@ -93,5 +93,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT, stream=sys.stderr)
     from .connect import TwConnect
+    from .interactive import Prompter, is_interactive
 
-    return TwConnect(name=args.name, gate=args.gate, email=args.email, dry_run=args.dry_run).run()
+    prompter = Prompter() if not args.dry_run and is_interactive() else None
+    return TwConnect(
+        name=args.name, gate=args.gate, email=args.email, dry_run=args.dry_run, prompter=prompter
+    ).run()
