@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.3.0
+# HydrologicalTwinBetaSeries v0.4.0
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -31,32 +31,81 @@ Each Operating Space is described by one flat `.cgs` file in
 
 | File | What it installs |
 |---|---|
-| [htbs.cgs](.config/htbs.cgs) | HTBS, with CaWaQS (tag `cawaqs-4.4.3`, with its libraries), read-only. HTAS and `cgitsync` are not mounted: Pixi installs them, pinned in `pixi.toml` |
-| [htbs-dev-beta.cgs](.config/htbs-dev-beta.cgs) | The same, plus the memory and the development and agentic repositories |
+| [htbs.cgs](.config/htbs.cgs) | HTBS alone. HTAS and `cgitsync` are not mounted: Pixi installs them, pinned in `pixi.toml`. CaWaQS is not part of the tree on `HT-BETA` |
+| [htbs-dev-beta.cgs](.config/htbs-dev-beta.cgs) | The same, plus the memory, the `.omniscience` ledger and the development and agentic repositories |
 
 ## Installation
 
-HTBS requires [Git](https://git-scm.com) and [Pixi](https://pixi.sh). The
-Operating Space is recomposed with `cgitsync`, which Pixi installs:
+HTBS requires [Git](https://git-scm.com) and [Pixi](https://pixi.sh).
+Clone it and install its client, `htbs`, with the tools it needs (genkey
+for your ssh keys, `cgitsync` for the Operating Spaces):
 
 ```bash
 git clone https://github.com/flipoyo/HydrologicalTwinBetaSeries.git
 cd HydrologicalTwinBetaSeries
-pixi install -e dev
+pixi install
+```
+
+That is all `htbs` needs. To recompose the Operating Space as well:
+
+```bash
 pixi run cgitsync bootstrap .config/htbs.cgs HydrologicalTwinBetaSeries
 export CGSHOME=...   # the exact line is printed by bootstrap
 pixi run cgitsync status
 ```
 
-`status` ends with `errors=0` once every repository is in place. Some of
-the mounted repositories are private: installing them needs access to them.
+`status` ends with `errors=0` once every repository is in place.
+
+## Usage
+
+A twin lives on a GATE, a host you reach by ssh. You ask it for a twin by
+its name, from the HTBS clone:
+
+```bash
+pixi run htbs tw-connect NAME --gate ALIAS [--email EMAIL]
+```
+
+`ALIAS` is the `Host` name of the GATE in your own `~/.ssh/config`, never
+an address. `--email` is the e-mail of your UniversalKey, the store where
+genkey keeps your ssh keys; htbs passes it to genkey and never stores it.
+Add `--dry-run` to see each step as plain bash, with nothing run and
+nothing written:
+
+```bash
+pixi run htbs tw-connect synthcase --gate molo1 --dry-run
+```
+
+You get one of three answers:
+
+- **Registration needed (exit 3).** With no UniversalKey, htbs prints the
+  genkey command that makes one. With a key the GATE does not know yet, it
+  prints a registration request: send it, as it is, to ORX, the operator
+  of the GATE, then run the same command again.
+- **Refused (exit 5).** The GATE refused, did not answer in time, or sent
+  an answer that failed htbs's checks. Nothing of it is written.
+- **Served (exit 0).** htbs keeps the answer in your local space,
+  `$HOME/.cgs/htbs-<TS>/`, one folder per machine. It holds the twin's
+  STATE, `ht-NAME-i.gts`: the GitTree State of the twin in its state `i`,
+  which htbs accepts only once its Merkle root checks out. htbs then
+  prints where the twin is on the GATE and how to open it.
+
+Exit 2 means a problem on your own machine; the last line starting with
+`htbs:` says which.
+
+Read [TUTOS/Tw-connect.md](TUTOS/Tw-connect.md) to be walked through your
+first connection, and [docs/tw-connect.md](docs/tw-connect.md) for the
+reference.
 
 ## Development
 
 ```bash
 pixi run test
 pixi run lint
+pixi run -e dev test
 ```
+
+The last line runs the same suite in the `dev` environment, which adds
+`asys`, the tool of the GATE; `htbs` never runs it.
 
 The version follows [SemVer](https://semver.org), and `pixi.toml` is the
 reference.

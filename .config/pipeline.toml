@@ -1,0 +1,9 @@
+# The pipeline record of HydrologicalTwinBetaSeries (TwConnect D4), read by htbs (names.PipelineRecord).
+# state: the release tag of a Merkle root, written by cgitsync release freeze; empty until the first release.
+name = "HydrologicalTwinBetaSeries"
+alias = "htbs"
+prefix = "ht"
+owner = "flipoyo@github"
+state = ""
+default_branch = "HT-BETA"
+fallback_branch = "main"

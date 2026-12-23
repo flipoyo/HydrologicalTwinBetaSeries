@@ -1,0 +1,651 @@
+"""TwConnect: ``htbs tw-connect NAME``, a person X asks a GATE for the twin NAME and keeps its answer.
+
+htbs is the local client. It runs genkey and ssh, each through its :data:`~.whois.Runner` and never
+through a shell, and nothing else: never asys, never cgitsync. asys, the forced command of as-usrx
+on the GATE, consumes NAME and serves TWX; it answers I2, one TOML document on the stdout of
+``ssh -o ConnectTimeout=15 ALIAS tw-connect NAME``, which carries the twin's STATE
+(``PREFIX-NAME-i.gts``, the GitTree State of the twin, identified by its Merkle root).
+
+ComplexGitSync is used on X only as a library, by :func:`check_state`, imported inside it, so that
+this module imports without it: every stored hash of the STATE must recompute, and its
+``gittree_root`` must equal the answer's ``merkle_root``. A bad I2 or a bad Merkle root exits
+:data:`EXIT_GATE` and writes nothing of the answer in the local space.
+
+Only the product goes to stdout (the dry-run script, the genkey command, the request I1, the served
+summary); every operational event is logged.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shlex
+import socket
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Final, Literal, TextIO
+
+from .local import LOCAL_PATTERN, CgsParts, LocalSpace, LocalSpaceError
+from .names import NAME_PATTERN, PipelineRecord, TwinName, TwinNameError, TwinState
+from .whois import Runner, Whois, WhoisError, run
+
+__all__ = [
+    "Answer",
+    "AnswerError",
+    "CONNECT_TIMEOUT",
+    "EXIT_GATE",
+    "EXIT_REGISTER",
+    "EXIT_SERVED",
+    "EXIT_USAGE",
+    "GATE_ALIAS_PATTERN",
+    "GateSession",
+    "Refused",
+    "RegistrationRequest",
+    "SSH_TIMEOUT",
+    "TwConnect",
+    "check_state",
+]
+
+_log = logging.getLogger(__name__)
+
+EXIT_SERVED: Final = 0
+"""Exit code: served."""
+
+EXIT_USAGE: Final = 2
+"""Exit code: a problem on X (NAME, an option, no GATE alias, the local space, genkey)."""
+
+EXIT_REGISTER: Final = 3
+"""Exit code: registration needed (no ukey, or a key the GATE does not know)."""
+
+EXIT_GATE: Final = 5
+"""Exit code: the GATE refused, timed out, or answered badly (a bad I2 or a bad Merkle root)."""
+
+SSH_TIMEOUT: Final = 300.0
+"""Seconds htbs waits for the answer of the GATE."""
+
+CONNECT_TIMEOUT: Final = 15
+"""Seconds ssh may take to connect (``-o ConnectTimeout``)."""
+
+GATE_ALIAS_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+"""A GATE alias, a bare ``Host`` of ``~/.ssh/config`` (``fullmatch``): no dot, ``@`` or colon."""
+
+_MERKLE_ROOT_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
+_PERMISSION_DENIED: Final = "Permission denied"
+_SSH_FAILURE: Final = 255
+
+# The twelve keys of I2, in the order of their checks (TwConnect §5.2).
+_I2_KEYS: Final = (
+    "tw",
+    "i",
+    "twx",
+    "state",
+    "branch",
+    "pipeline",
+    "local",
+    "cgs",
+    "home",
+    "host_ts",
+    "merkle_root",
+    "gts",
+)
+# The same twelve keys, in the order of the answer (TwConnect §2.4), as to_dict gives them.
+_I2_ORDER: Final = (
+    "tw",
+    "twx",
+    "i",
+    "branch",
+    "pipeline",
+    "local",
+    "cgs",
+    "home",
+    "host_ts",
+    "state",
+    "merkle_root",
+    "gts",
+)
+
+_REASONS: Final = ("unknown-key", "refused", "timeout", "unreachable")
+
+
+class AnswerError(ValueError):
+    """I2 is not the frozen TOML document, disagrees with NAME or the record, or its STATE fails the Merkle check."""
+
+
+def _bad_answer(message: str) -> AnswerError:
+    """Log a refused answer at ERROR and return the error to raise."""
+    _log.error("answer of the GATE refused: %s", message)
+    return AnswerError(message)
+
+
+def check_state(gts: str, merkle_root: str) -> None:
+    """Check the STATE ``gts`` against the Merkle root ``merkle_root`` the answer names.
+
+    ComplexGitSync is imported here, and only here: ``GtsDocument.from_dict(tomllib.loads(gts))``,
+    the same as ``GtsDocument.from_toml`` on that text without writing it first. Every stored hash
+    must recompute (``integrity_mismatches()`` empty) and ``gittree_root`` must equal
+    ``merkle_root``.
+
+    Raises:
+        AnswerError: ComplexGitSync is missing; ``gts`` or ``merkle_root`` is not a string; ``gts``
+            is not TOML; ComplexGitSync refuses the document (``ComplexGitSyncError``, or a document
+            it cannot read); a stored hash does not recompute; or ``gittree_root != merkle_root``.
+    """
+    try:
+        from ComplexGitSync import ComplexGitSyncError, GtsDocument
+    except ImportError as exc:
+        raise _bad_answer(
+            "ComplexGitSync is missing: the Merkle root of the STATE cannot be checked "
+            "(install the environment of htbs with pixi)"
+        ) from exc
+    if not isinstance(gts, str) or not isinstance(merkle_root, str):
+        raise _bad_answer("the STATE and its Merkle root must be strings")
+    try:
+        data = tomllib.loads(gts)
+    except tomllib.TOMLDecodeError as exc:
+        raise _bad_answer(f"the STATE is not TOML: {exc}") from exc
+    try:
+        document = GtsDocument.from_dict(data)
+        mismatches = document.integrity_mismatches()
+        root = document.gittree_root
+    except ComplexGitSyncError as exc:
+        raise _bad_answer(f"ComplexGitSync refuses the STATE: {exc}") from exc
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise _bad_answer(f"ComplexGitSync cannot read the STATE: {exc}") from exc
+    if mismatches:
+        found = ", ".join(level if where is None else f"{level} {where}" for level, where in mismatches)
+        raise _bad_answer(f"the STATE does not recompute: {found}")
+    if root != merkle_root:
+        raise _bad_answer(f"the STATE has the Merkle root {root!r}, the answer names {merkle_root!r}")
+    _log.info("STATE checked: merkle root %s", merkle_root)
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The answer I2 of the GATE, checked against the twin it was asked for.
+
+    ``twin_state`` is the state ``i`` of the twin, and its twin is the one asked for. Every other
+    field is a key of I2. The checks, in the order of TwConnect §5.2, are the class's own: ``tw``,
+    ``i``, ``twx``, ``state``, ``branch``, the three parts, ``home``, ``host_ts``, ``merkle_root``
+    and ``gts`` (not empty). The Merkle check of the STATE itself is :func:`check_state`'s.
+
+    Raises:
+        AnswerError: a field of the wrong type, or one that breaks its check.
+    """
+
+    tw: str
+    twx: str
+    i: int
+    branch: str
+    pipeline: str
+    local: str
+    cgs: str
+    home: str
+    host_ts: str
+    state: str
+    merkle_root: str
+    gts: str
+    twin_state: TwinState = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.twin_state, TwinState):
+            raise _bad_answer(f"twin_state {self.twin_state!r} is not a TwinState")
+        twin = self.twin_state.twin
+        record = twin.record
+        if self._text("tw") != twin.tw:
+            raise _bad_answer(f"tw = {self.tw!r}, asked for {twin.tw!r}")
+        if isinstance(self.i, bool) or not isinstance(self.i, int):
+            raise _bad_answer(f"i = {self.i!r} is not an integer")
+        if self.i != self.twin_state.i:
+            raise _bad_answer(f"i = {self.i!r} disagrees with the state {self.twin_state.i!r}")
+        if self._text("twx") != self.twin_state.twx:
+            raise _bad_answer(f"twx = {self.twx!r}, expected {self.twin_state.twx!r}")
+        if self._text("state") != self.twin_state.gts:
+            raise _bad_answer(f"state = {self.state!r}, expected {self.twin_state.gts!r}")
+        if self._text("branch") not in (record.default_branch, record.fallback_branch):
+            raise _bad_answer(
+                f"branch = {self.branch!r} is neither {record.default_branch!r} "
+                f"nor {record.fallback_branch!r}"
+            )
+        try:
+            CgsParts(pipeline=self._text("pipeline"), local=self._text("local"), cgs=self._text("cgs"))
+        except LocalSpaceError as exc:
+            raise _bad_answer(str(exc)) from exc
+        if self._text("home") != f"/home/{self.twx}":
+            raise _bad_answer(f"home = {self.home!r}, expected {'/home/' + self.twx!r}")
+        if not LOCAL_PATTERN.fullmatch(self._text("host_ts")):
+            raise _bad_answer(f"host_ts = {self.host_ts!r} does not match {LOCAL_PATTERN.pattern}")
+        if not _MERKLE_ROOT_PATTERN.fullmatch(self._text("merkle_root")):
+            raise _bad_answer(
+                f"merkle_root = {self.merkle_root!r} does not match {_MERKLE_ROOT_PATTERN.pattern}"
+            )
+        if not self._text("gts"):
+            raise _bad_answer("gts, the text of the STATE, is empty")
+
+    def _text(self, key: str) -> str:
+        """The string field ``key``, or AnswerError when it is not a string."""
+        value = getattr(self, key)
+        if not isinstance(value, str):
+            raise _bad_answer(f"{key} = {value!r} is not a string")
+        return value
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object], twin: TwinName) -> Answer:
+        """Build the answer from the table of I2, for the twin ``twin``.
+
+        The twelve keys are required; an unknown key is ignored, so adminSys may add one.
+
+        Raises:
+            AnswerError: ``data`` is not a table, a key is missing, or a check of §5.2 fails.
+        """
+        if not isinstance(twin, TwinName):
+            raise TypeError(f"twin {twin!r} is not a TwinName")
+        if not isinstance(data, Mapping):
+            raise _bad_answer("the answer is not a TOML table")
+        missing = [key for key in _I2_KEYS if key not in data]
+        if missing:
+            raise _bad_answer(f"the answer misses the key(s) {', '.join(missing)}")
+        tw, i = data["tw"], data["i"]
+        if not isinstance(tw, str):
+            raise _bad_answer(f"tw = {tw!r} is not a string")
+        if tw != twin.tw:
+            raise _bad_answer(f"tw = {tw!r}, asked for {twin.tw!r}")
+        if isinstance(i, bool) or not isinstance(i, int):
+            raise _bad_answer(f"i = {i!r} is not an integer")
+        try:
+            twin_state = TwinState(twin, i)
+        except TwinNameError as exc:
+            raise _bad_answer(str(exc)) from exc
+        return cls(**{key: data[key] for key in _I2_ORDER}, twin_state=twin_state)
+
+    @classmethod
+    def parse(cls, text: str, twin: TwinName) -> Answer:
+        """Read I2, one TOML document, for the twin ``twin``: its TOML reader.
+
+        Raises:
+            AnswerError: ``text`` is not TOML, or :meth:`from_dict` refuses it.
+        """
+        if not isinstance(text, str):
+            raise _bad_answer(f"the answer is a {type(text).__name__}, not a text")
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise _bad_answer(f"the answer is not TOML: {exc}") from exc
+        answer = cls.from_dict(data, twin)
+        _log.info("answer read: %s, %s, branch %s", answer.twx, answer.state, answer.branch)
+        return answer
+
+    @property
+    def parts(self) -> CgsParts:
+        """The three parts of ``name.cgs``: ``.pipeline``, ``.local`` and the project ``.cgs``."""
+        return CgsParts(pipeline=self.pipeline, local=self.local, cgs=self.cgs)
+
+    def to_dict(self) -> dict[str, str | int]:
+        """The twelve keys of I2."""
+        return {key: getattr(self, key) for key in _I2_ORDER}
+
+
+@dataclass(frozen=True)
+class Refused:
+    """The GATE did not serve: why, and what ssh or asys said.
+
+    Raises:
+        ValueError: ``reason`` is not one of the four, or ``detail`` is not a string.
+    """
+
+    reason: Literal["unknown-key", "refused", "timeout", "unreachable"]
+    detail: str
+
+    def __post_init__(self) -> None:
+        if self.reason not in _REASONS:
+            raise ValueError(f"reason {self.reason!r} is not one of {', '.join(_REASONS)}")
+        if not isinstance(self.detail, str):
+            raise ValueError(f"detail {self.detail!r} is not a string")
+
+    @property
+    def exit_code(self) -> int:
+        """:data:`EXIT_REGISTER` for a key the GATE does not know, else :data:`EXIT_GATE`."""
+        return EXIT_REGISTER if self.reason == "unknown-key" else EXIT_GATE
+
+
+@dataclass(frozen=True)
+class GateSession:
+    """One question to the GATE ``alias``: ``ssh -o ConnectTimeout=15 ALIAS tw-connect NAME``.
+
+    Raises:
+        ValueError: ``alias`` does not fullmatch :data:`GATE_ALIAS_PATTERN`.
+    """
+
+    alias: str
+    runner: Runner = run
+    timeout: float = SSH_TIMEOUT
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.alias, str) or not GATE_ALIAS_PATTERN.fullmatch(self.alias):
+            raise ValueError(
+                f"GATE {self.alias!r} is not a bare ssh alias ({GATE_ALIAS_PATTERN.pattern})"
+            )
+
+    def argv(self, twin: TwinName) -> list[str]:
+        """The exact command htbs runs: it sends the GATE nothing but ``tw-connect NAME``."""
+        return ["ssh", "-o", f"ConnectTimeout={CONNECT_TIMEOUT}", self.alias, "tw-connect", twin.name]
+
+    def tw_connect(self, twin: TwinName) -> Answer | Refused:
+        """Ask the GATE for ``twin`` and return its answer, or why it did not serve.
+
+        A timeout is ``Refused("timeout")``; no ssh, or ssh failing to start, is
+        ``Refused("unreachable")``; ssh exiting 255 with ``Permission denied`` is
+        ``Refused("unknown-key")``, another 255 ``Refused("unreachable")``; another non-zero exit
+        (asys refused) is ``Refused("refused")``. Exit 0 is :meth:`Answer.parse` of stdout.
+
+        Raises:
+            AnswerError: the GATE served, but its answer is bad.
+        """
+        argv = self.argv(twin)
+        _log.info("ssh: asking the GATE %s for %s", self.alias, twin.name)
+        try:
+            done = self.runner(argv, self.timeout)
+        except subprocess.TimeoutExpired:
+            return self._refused("timeout", f"no answer from {self.alias} in {self.timeout:g} s")
+        except FileNotFoundError:
+            return self._refused("unreachable", "ssh not found")
+        except OSError as exc:
+            return self._refused("unreachable", f"ssh could not run: {exc}")
+        stderr = (done.stderr or "").strip()
+        if done.returncode == _SSH_FAILURE and _PERMISSION_DENIED in stderr:
+            return self._refused("unknown-key", stderr)
+        if done.returncode == _SSH_FAILURE:
+            return self._refused("unreachable", stderr or f"ssh exit {done.returncode}")
+        if done.returncode != 0:
+            return self._refused("refused", stderr or f"exit {done.returncode}")
+        _log.info("ssh: the GATE %s answered", self.alias)
+        return Answer.parse(done.stdout or "", twin)
+
+    def _refused(self, reason: str, detail: str) -> Refused:
+        _log.warning("the GATE %s did not serve (%s): %s", self.alias, reason, detail)
+        return Refused(reason, detail)
+
+
+@dataclass(frozen=True)
+class RegistrationRequest:
+    """What X sends to ORX: the genkey command when X has no public line, else the request I1.
+
+    Raises:
+        ValueError: ``twin`` is not a TwinName, ``gate`` not a bare alias, ``host`` empty, or
+            ``public_keys`` not a tuple of one-line strings.
+    """
+
+    twin: TwinName
+    gate: str
+    host: str
+    email: str | None = None
+    public_keys: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.twin, TwinName):
+            raise ValueError(f"twin {self.twin!r} is not a TwinName")
+        if not isinstance(self.gate, str) or not GATE_ALIAS_PATTERN.fullmatch(self.gate):
+            raise ValueError(f"GATE {self.gate!r} is not a bare ssh alias")
+        if not isinstance(self.host, str) or not self.host or any(c.isspace() for c in self.host):
+            raise ValueError(f"host {self.host!r} is not a short host name")
+        if self.email is not None and not isinstance(self.email, str):
+            raise ValueError(f"email {self.email!r} is not a string")
+        if not isinstance(self.public_keys, tuple) or not all(
+            isinstance(line, str) and "\n" not in line for line in self.public_keys
+        ):
+            raise ValueError("public_keys must be a tuple of one-line strings")
+
+    def render(self) -> str:
+        """The genkey command when ``public_keys`` is empty, else the request I1 (TwConnect §5.3)."""
+        name, gate = self.twin.name, self.gate
+        if not self.public_keys:
+            email = "EMAIL" if self.email is None else shlex.quote(self.email)
+            return (
+                f"# htbs tw-connect {name}: no UniversalKey on this machine (genkey where).\n"
+                f"# Make one, then run htbs tw-connect {name} again:\n"
+                f"pixi run genkey create --universal --email {email} "
+                f"--server {shlex.quote(gate)} --host {shlex.quote(self.host)}\n"
+            )
+        keys = "".join(f"    {json.dumps(line)},\n" for line in self.public_keys)
+        return (
+            f"# htbs tw-connect {name}: registration request for the ORX of {gate}.\n"
+            f"# Send this block as it is; once ORX has run asys register, "
+            f"run htbs tw-connect {name} again.\n"
+            f'kind = "tw-connect"\n'
+            f"name = {json.dumps(name)}\n"
+            f"gate = {json.dumps(gate)}\n"
+            f"public_keys = [\n{keys}]\n"
+        )
+
+
+def _utc_now() -> datetime:
+    """Now, in UTC."""
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class TwConnect:
+    """``htbs tw-connect NAME``: ask the GATE for the twin NAME and write its answer in the local space.
+
+    ``home``, ``record``, ``host`` and ``out`` default, at run time, to ``Path.home()``,
+    ``PipelineRecord.load()``, X's short host name and ``sys.stdout``; ``runner`` runs genkey and
+    ssh, ``checker`` checks the STATE, ``now`` names a new local space. Tests replace them.
+    """
+
+    name: str
+    gate: str | None = None
+    email: str | None = None
+    dry_run: bool = False
+    home: Path | None = None
+    record: PipelineRecord | None = None
+    runner: Runner = run
+    checker: Callable[[str, str], None] = check_state
+    now: Callable[[], datetime] = _utc_now
+    host: str | None = None
+    out: TextIO | None = None
+
+    def run(self) -> int:
+        """Run ``tw-connect`` and return one of the four ``EXIT_`` codes; never raises for its cases.
+
+        1. the twin (2 when NAME or the record is bad); 2. ``--dry-run``: print :meth:`script` and
+        return 0, running and writing nothing; 3. the local space (2); 4. the GATE alias (2);
+        5. whois (2; no public line: the genkey command, 3); 6. the GATE (a bad answer: 5; a key
+        it does not know: I1, 3; refused, timed out, unreachable: 5); 7. the STATE check (5,
+        nothing written); 8. the served write (2), then the summary, 0.
+        """
+        _log.info("tw-connect %s: start", self.name)
+        # 1. the twin
+        try:
+            record = self.record if self.record is not None else PipelineRecord.load()
+            twin = TwinName(record, self.name)
+        except TwinNameError as exc:
+            return self._stop(EXIT_USAGE, f"bad NAME or pipeline record: {exc}")
+        home = Path.home() if self.home is None else Path(self.home)
+
+        # 2. --dry-run: nothing runs, nothing is written, not even the local space
+        if self.dry_run:
+            return self._dry_run(home)
+
+        # 3. the local space
+        try:
+            space = LocalSpace.find_or_make(home, self.now())
+        except (LocalSpaceError, OSError) as exc:
+            return self._stop(EXIT_USAGE, f"the local space: {exc}")
+
+        # 4. the GATE alias
+        try:
+            gate = self._gate(space)
+        except (LocalSpaceError, ValueError) as exc:
+            return self._stop(EXIT_USAGE, str(exc))
+        if gate is None:
+            return self._stop(EXIT_USAGE, "no GATE alias: give --gate ALIAS, a Host of ~/.ssh/config")
+        _log.info("GATE: %s", gate)
+
+        # 5. whois(X)
+        try:
+            whois = Whois.ask(self.email, self.runner)
+        except WhoisError as exc:
+            return self._stop(EXIT_USAGE, f"genkey: {exc}")
+        host = self._host()
+        if whois.public_key is None:
+            self._print(RegistrationRequest(twin, gate, host, self.email).render())
+            return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
+
+        # 6. ask the GATE
+        try:
+            answer = GateSession(gate, self.runner).tw_connect(twin)
+        except AnswerError as exc:
+            return self._stop(EXIT_GATE, f"bad answer: {exc}")
+        if isinstance(answer, Refused):
+            if answer.reason == "unknown-key":
+                request = RegistrationRequest(twin, gate, host, self.email, whois.public_keys)
+                self._print(request.render())
+                return self._stop(EXIT_REGISTER, "the GATE does not know the key: request I1 printed")
+            return self._stop(answer.exit_code, f"the GATE {gate}: {answer.reason}: {answer.detail}")
+
+        # 7. the Merkle root of STATE
+        try:
+            self.checker(answer.gts, answer.merkle_root)
+        except AnswerError as exc:
+            return self._stop(EXIT_GATE, f"bad STATE, nothing written: {exc}")
+
+        # 8. the served write, all or nothing
+        try:
+            cgs = LocalSpace.render_cgs(
+                answer.parts,
+                project=answer.tw,
+                branch=answer.branch,
+                fallback_branch=record.fallback_branch,
+            )
+            env = LocalSpace.render_env(
+                {
+                    "gate": gate,
+                    "tw": answer.tw,
+                    "twx": answer.twx,
+                    "i": answer.i,
+                    "branch": answer.branch,
+                    "state": answer.state,
+                    "merkle_root": answer.merkle_root,
+                    "home": answer.home,
+                    "host_ts": answer.host_ts,
+                    "pipeline": record.to_dict(),
+                }
+            )
+            space.write_served(state=answer.state, gts=answer.gts, cgs=cgs, env=env)
+        except LocalSpaceError as exc:
+            return self._stop(EXIT_USAGE, f"the local space: {exc}")
+        self._print(self._summary(space, gate, answer))
+        _log.info("tw-connect %s: served %s in %s", self.name, answer.twx, space.root)
+        return EXIT_SERVED
+
+    def script(self, space: LocalSpace | None, gate: str | None) -> str:
+        """The dry-run text: each step of ``tw-connect`` as plain bash (TwConnect §5.4).
+
+        With a local space found, its root replaces the lines that make one; with no gate,
+        ``GATE`` stands for it; with no e-mail, ``EMAIL``.
+
+        Raises:
+            TwinNameError: NAME breaks ``NAME_PATTERN``.
+            ValueError: ``gate`` is not a bare ssh alias.
+        """
+        if not isinstance(self.name, str) or not NAME_PATTERN.fullmatch(self.name):
+            raise TwinNameError(f"NAME {self.name!r} does not match {NAME_PATTERN.pattern}")
+        if gate is not None and (not isinstance(gate, str) or not GATE_ALIAS_PATTERN.fullmatch(gate)):
+            raise ValueError(f"GATE {gate!r} is not a bare ssh alias")
+        name = self.name
+        email = "EMAIL" if self.email is None else shlex.quote(self.email)
+        if space is None:
+            local = (
+                "TS=$(date -u +%Y%m%d%H%M%S)\n"
+                'LOCAL="$HOME/.cgs/htbs-$TS"\n'
+                'install -d -m 0700 "$LOCAL" "$LOCAL/.config" "$LOCAL/.cgitsync"\n'
+                'install -m 0600 /dev/null "$LOCAL/env.toml"\n'
+                'install -m 0600 /dev/null "$LOCAL/name.cgs"\n'
+            )
+        else:
+            local = f"LOCAL={shlex.quote(str(space.root))}\n"
+        return (
+            "#!/usr/bin/env bash\n"
+            f"# htbs tw-connect {name} --dry-run: each step as plain bash; htbs ran none of it.\n"
+            "# Run it from the HTBS clone, inside pixi shell.\n"
+            "set -euo pipefail\n"
+            "# 1. the local space\n"
+            f"{local}"
+            "# 2. whois: no UniversalKey means no ukey\n"
+            "genkey where\n"
+            f"genkey list --public --email {email}\n"
+            "# 3. no ukey, or a key the GATE refuses: send the registration request to ORX (exit 3)\n"
+            "# 4. served: the GATE answers I2, one TOML document on stdout\n"
+            f"ssh -o ConnectTimeout={CONNECT_TIMEOUT} {gate or 'GATE'} tw-connect {name}\n"
+            "# 5. check the Merkle root of STATE, then write .cgitsync/STATE (0400), "
+            'name.cgs and env.toml in "$LOCAL"\n'
+        )
+
+    # -- the steps ----------------------------------------------------------------------------
+
+    def _dry_run(self, home: Path) -> int:
+        """Step 2: find the local space (make nothing), name the gate, print the script."""
+        try:
+            space = LocalSpace.find(home)
+        except LocalSpaceError as exc:
+            return self._stop(EXIT_USAGE, f"the local space: {exc}")
+        try:
+            gate = self._gate(space)
+            text = self.script(space, gate)
+        except (LocalSpaceError, ValueError) as exc:
+            return self._stop(EXIT_USAGE, str(exc))
+        self._print(text)
+        _log.info("tw-connect %s --dry-run: script printed, nothing run", self.name)
+        return EXIT_SERVED
+
+    def _gate(self, space: LocalSpace | None) -> str | None:
+        """``--gate``, else the ``gate`` kept in ``env.toml``, else None.
+
+        Raises:
+            LocalSpaceError: ``env.toml`` is not TOML or cannot be read.
+            ValueError: the gate is not a bare ssh alias.
+        """
+        gate: object = self.gate
+        source = "--gate"
+        if gate is None and space is not None and space.env_path.is_file():
+            gate = space.read_env().get("gate")
+            source = str(space.env_path)
+        if gate is None:
+            return None
+        if not isinstance(gate, str) or not GATE_ALIAS_PATTERN.fullmatch(gate):
+            raise ValueError(
+                f"GATE {gate!r} from {source} is not a bare ssh alias ({GATE_ALIAS_PATTERN.pattern})"
+            )
+        return gate
+
+    def _host(self) -> str:
+        """X's short host name."""
+        return self.host if self.host is not None else socket.gethostname().split(".")[0]
+
+    @staticmethod
+    def _summary(space: LocalSpace, gate: str, answer: Answer) -> str:
+        """The served summary (TwConnect §5.5)."""
+        return (
+            f"served: {answer.twx} ({answer.tw}, i = {answer.i}, branch {answer.branch})\n"
+            f"state: {space.cgitsync_dir / answer.state}, merkle root {answer.merkle_root}\n"
+            f"local space: {space.root}\n"
+            f"twin: {gate}:{answer.home}\n"
+            f"open it: code --remote ssh-remote+{gate} {answer.home}\n"
+        )
+
+    def _print(self, text: str) -> None:
+        """Write the product on ``out``, ``sys.stdout`` read now when None."""
+        stream = sys.stdout if self.out is None else self.out
+        stream.write(text)
+        stream.flush()
+
+    def _stop(self, code: int, message: str) -> int:
+        """Log why ``tw-connect`` stops with ``code``, and return it."""
+        level = logging.INFO if code == EXIT_REGISTER else logging.ERROR
+        _log.log(level, "tw-connect %s: exit %d: %s", self.name, code, message)
+        return code
