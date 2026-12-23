@@ -95,7 +95,7 @@ Private twin only, you must present a ukey.
 With no ukey, htbs asks `Enter your email` on a terminal, and nothing else. It
 then makes the key for you, and genkey asks you to choose a master password.
 You type no command. An empty answer stops htbs (exit 3). Without a terminal,
-htbs prints the `genkey create` command instead. With a ukey, htbs goes on with `MOLO1` and
+htbs prints no command: it asks you to run it again in a terminal. With a ukey, htbs goes on with `MOLO1` and
 genkey asks your master password. A twin you can clone is
 public: no key is needed.
 

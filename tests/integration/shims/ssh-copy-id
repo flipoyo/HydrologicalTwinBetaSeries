@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""A tripwire: ssh-copy-id must never run without a terminal."""
+
+import sys
+
+import _shim
+
+_shim.record("ssh-copy-id", sys.argv[1:])
+sys.stderr.write("ssh-copy-id must not run without a terminal\n")
+raise SystemExit(99)

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "HydrologicalTwinBetaSeries"
-version = "0.6.6"
+version = "0.7.0"
 description = "HydrologicalTwin's Beta series: Operating Spaces that couple HydrologicalTwinAlphaSeries, a forward-model pipeline and invariant data."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,7 +29,12 @@ packages = ["src/HydrologicalTwinBetaSeries"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-testpaths = ["tests"]
+testpaths = ["tests/unit"]
+markers = [
+    "integration: runs the real htbs through a sandbox (pixi run test-integration); every test of tests/integration",
+    "live: needs the network (gitlab.com); skipped unless HTBS_LIVE=1 (pixi run test-live)",
+    "live_gate: also opens an ssh session to MOLO1; skipped unless HTBS_LIVE=1 and HTBS_LIVE_GATE=1",
+]
 
 [tool.ruff]
 line-length = 100

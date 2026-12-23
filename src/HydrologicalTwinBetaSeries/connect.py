@@ -17,7 +17,7 @@ and an adminSys-secrets key (a ``crypt`` file). With no UniversalKey, or with no
 pipeline record), htbs asks no GATE: it sends the twin to its public repository,
 ``transfer/PREFIX-NAME``, and exits :data:`EXIT_TRANSFER`.
 
-Only the product goes to stdout (the dry-run script, the genkey command, the request I1, the served
+Only the product goes to stdout (the dry-run script, the line to a terminal, the request I1, the served
 summary); every operational event is logged.
 """
 
@@ -480,7 +480,7 @@ class GateSession:
 
 @dataclass(frozen=True)
 class RegistrationRequest:
-    """What X sends to ORX: the genkey command when X has no public line, else the request I1.
+    """What X sends to ORX: the way to a terminal when X has no public line, else the request I1.
 
     Raises:
         ValueError: ``twin`` is not a TwinName, ``gate`` not a bare alias, ``host`` empty, or
@@ -509,17 +509,14 @@ class RegistrationRequest:
             raise ValueError("public_keys must be a tuple of one-line strings")
 
     def render(self) -> str:
-        """The genkey command when ``public_keys`` is empty, else the request I1 (TwConnect §5.3)."""
+        """The two comment lines that send X to a terminal when ``public_keys`` is empty, else the request
+        I1 (TwConnect §5.3). No genkey command is printed: it could not give the ``Host`` block its
+        address, which htbs never reveals; in a terminal htbs runs genkey itself, with the address."""
         name, gate = self.twin.name, self.gate
         if not self.public_keys:
-            email = "EMAIL" if self.email is None else shlex.quote(self.email)
             return (
                 f"# htbs tw-connect {name}: no UniversalKey on this machine (genkey where).\n"
-                f"# Make one, then run htbs tw-connect {name} again:\n"
-                f"genkey create --universal --email {email} "
-                f"--server {shlex.quote(gate)}"
-                + (f" --user {shlex.quote(self.login)}" if self.login else "")
-                + f" --host {shlex.quote(self.host)}\n"
+                f"# Run htbs tw-connect {name} again in a terminal: it makes your key for you.\n"
             )
         keys = "".join(f"    {json.dumps(line)},\n" for line in self.public_keys)
         return (
@@ -573,7 +570,7 @@ class TwConnect:
         return 0, running and writing nothing; 3. the local space (2); 4. the GATE given, ``--gate``
         or ``env.toml`` (2 when bad); 5. the KYC, ``genkey where`` (2; no UniversalKey: transfer, 4;
         no GATE given: the record's GATE with an adminSys-secrets key, else transfer, 4); 6. whois,
-        ``genkey list`` (2; no public line: the genkey command, 3); 7. the GATE (a bad answer: 5; a key
+        ``genkey list`` (2; no public line: the way to a terminal, 3); 7. the GATE (a bad answer: 5; a key
         it does not know: I1, 3; refused, timed out, unreachable: 5); 8. the STATE check (5,
         nothing written); 9. the served write (2), then the summary, 0.
         """
@@ -645,7 +642,7 @@ class TwConnect:
         host = self._host()
         if whois.public_key is None:
             self._print(RegistrationRequest(twin, gate, host, email, (), self._login()).render())
-            return self._stop(EXIT_REGISTER, "no UniversalKey public line: the genkey command printed")
+            return self._stop(EXIT_REGISTER, "no UniversalKey public line: the way to a terminal printed")
 
         # 7. ask the GATE
         try:

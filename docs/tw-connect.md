@@ -87,7 +87,7 @@ pixi run htbs tw-connect NAME [--gate ALIAS] [--email EMAIL] [--dry-run]
 | `--dry-run` | print each step as plain bash; run nothing, write nothing |
 
 Run it from the HTBS clone. What htbs produces (the dry-run script, the
-genkey command, the request I1, the served summary) goes to stdout. What
+line to a terminal, the request I1, the served summary) goes to stdout. What
 happens along the way is logged on stderr, each line starting with
 `htbs:`. `pixi run htbs --help` and `pixi run htbs tw-connect --help` give
 the help; `htbs` alone prints the help and exits 2.
@@ -110,7 +110,7 @@ the help; `htbs` alone prints the help and exits 2.
      `MOLO1`; without one, it prints the transfer and exits 4.
 6. **Who X is.** Run `genkey list --public --email EMAIL`: X types the
    master password into genkey, never into htbs. No public line prints the
-   genkey command and exits 3.
+   line that sends you to a terminal (§6) and exits 3.
 7. **Ask the GATE.** Run `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME`
    and wait at most 300 seconds. A key the GATE does not know prints the
    request I1 (§6) and exits 3.
@@ -134,7 +134,7 @@ the help; `htbs` alone prints the help and exits 2.
 |---|---|---|
 | 0 | served | the answer is written; or `--dry-run` printed its script |
 | 2 | a problem on X | a failed `git clone` or `cgitsync bootstrap` (the command to run by hand is printed);  a bad NAME or option; the pipeline record cannot be read; no GATE alias, or one that is not a bare alias; several local spaces, a local space not 0700, an `env.toml` that is not TOML; genkey missing, failing or timing out (`genkey where`: 30 s); a UniversalKey and no `--email`; a STATE already in the local space with other bytes; a failed write |
-| 3 | registration needed | a UniversalKey with no key: the genkey command is printed. A key the GATE does not know (ssh exits 255 with `Permission denied`): the request I1 is printed |
+| 3 | registration needed | a UniversalKey with no key: the line that sends you to a terminal is printed. A key the GATE does not know (ssh exits 255 with `Permission denied`): the request I1 is printed |
 | 4 | transferred | no GATE for X: no UniversalKey, or no adminSys-secrets key and no GATE given. The public repository of the twin is cloned over https into `$HOME/.cgs/PREFIX-NAME` and printed. The local space is not written |
 | 5 | the GATE did not serve | asys refused (ssh exits non-zero, not 255); the GATE is unreachable or ssh is missing; no answer in 300 s; a bad answer I2; a STATE that fails the Merkle check |
 
@@ -245,7 +245,7 @@ call for one, htbs makes it itself, with `genkey create --universal` in its own
 process; genkey asks the master password itself. Without a terminal, nothing is
 asked and the behaviour is the one above.
 
-## 6. The transfer, the registration request I1, and the genkey command
+## 6. The transfer, the registration request I1, and the way to a terminal
 
 **The transfer**, with exit 4. htbs asks no GATE. It clones the twin's
 public repository, `transfer/PREFIX-NAME` of the pipeline record, over https
@@ -265,7 +265,7 @@ and follows the navigation tree of the ukey:
 
 | Your ukey | htbs does |
 |---|---|
-| none (`genkey where` lists no UniversalKey) | `ukey create`. On a terminal htbs asks whether to make one, the e-mail and the GATE, then runs genkey itself (`interactive.create_ukey`, in its process); declined: exit 3. With no terminal it prints the `genkey create --universal ...` command, exit 3 |
+| none (`genkey where` lists no UniversalKey) | `ukey create`. On a terminal htbs asks `Enter your email`, then runs genkey itself (`interactive.create_ukey`, in its process, with the seed address and your login); no e-mail: exit 3. With no terminal it prints the two lines of §6, exit 3, and no command |
 | present | `ukey passwd`: goes on with the default GATE, and genkey asks your master password |
 
 When the clone fails for another reason (exit 2),
@@ -276,14 +276,15 @@ line reads `no adminSys-secrets key and no --gate`.
 
 The two others are printed with exit 3.
 
-**A UniversalKey with no key.** htbs prints the command that
-makes one. `EMAIL` is replaced by `--email` when it is given, and the last
-word is X's short host name:
+**A UniversalKey with no key.** htbs prints no genkey command: one run without a
+terminal could not give the `Host` block its address, which htbs never reveals
+(genkey would write the alias itself as `HostName`). It prints two lines, and
+you run `htbs tw-connect NAME` again in a terminal, where htbs makes the key
+with the address:
 
 ```bash
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
-# Make one, then run htbs tw-connect synthcase again:
-genkey create --universal --email you@example.org --server MOLO1 --host laptop
+# Run htbs tw-connect synthcase again in a terminal: it makes your key for you.
 ```
 
 **A key the GATE does not know.** htbs prints the request I1, one TOML
@@ -406,7 +407,7 @@ install -m 0600 /dev/null "$LOCAL/name.cgs"
 genkey where
 genkey list --public --email you@example.org
 # 3a. no UniversalKey: make one
-genkey create --universal --email you@example.org --server MOLO1 --host laptop
+genkey create --universal --email you@example.org --server MOLO1 --address ADDRESS --host laptop
 # 3b. ssh says Permission denied: send ORX a request I1 (section 6) holding the lines of genkey list --public
 # 4. ask the GATE: its answer I2 is one TOML document
 ssh -o ConnectTimeout=15 MOLO1 tw-connect synthcase
@@ -424,8 +425,8 @@ with mode 0400, and `name.cgs` and `env.toml` as §5 shows them.
   `cgitsync bootstrap`, never through a shell.
 - It never reveals an address or a uid. What genkey, ssh, git or cgitsync print
   reaches you with every uid (the name of a sealed file `<uid>.ukey`) shown as
-  `<uid>`, and every IPv4 address as `<address>`; the genkey command htbs
-  prints carries no address.
+  `<uid>`, and every IPv4 address as `<address>`; htbs
+  prints no genkey command, so none carries an address.
 - It never asks the master password: genkey does, even when htbs runs genkey
   in its own process.
 - It never opens `~/.cgs/.ukey/` and never reads a secret. The KYC, X's

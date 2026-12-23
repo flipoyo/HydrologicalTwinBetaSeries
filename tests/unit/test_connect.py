@@ -106,10 +106,9 @@ def transfer_text(home, reason="no UniversalKey on this machine"):
 # TwConnect §5.3, exactly
 GENKEY_COMMAND = """\
 # htbs tw-connect synthcase: no UniversalKey on this machine (genkey where).
-# Make one, then run htbs tw-connect synthcase again:
-genkey create --universal --email EMAIL --server MOLO1 --host laptop
+# Run htbs tw-connect synthcase again in a terminal: it makes your key for you.
 """
-GENKEY_COMMAND_RUN = GENKEY_COMMAND.replace("--server MOLO1 ", "--server MOLO1 --user me ")
+GENKEY_COMMAND_RUN = GENKEY_COMMAND
 I1 = """\
 # htbs tw-connect synthcase: registration request for the ORX of MOLO1.
 # Send this block as it is. ORX runs asys register, and installs the repository of ht-synthcase on the GATE in its current state if it is not there yet; then run htbs tw-connect synthcase again.
@@ -383,17 +382,14 @@ def test_a_given_gate_wins_over_the_default_gate(home):
 def test_a_ukey_with_no_public_line_prints_the_genkey_command(home):
     runner, out = FakeRunner(listed=""), io.StringIO()
     assert tw_connect(home, runner, out).run() == EXIT_REGISTER
-    assert out.getvalue() == GENKEY_COMMAND_RUN.replace("EMAIL", EMAIL)
+    assert out.getvalue() == GENKEY_COMMAND_RUN
     assert [argv[0] for argv, _ in runner.calls] == ["genkey", "genkey"]
 
 
-def test_genkey_command_quotes_the_email():
-    request = RegistrationRequest(TWIN, GATE, HOST, email="it's me@example.org")
-    assert request.render().splitlines()[-1] == (
-        "genkey create --universal --email 'it'\"'\"'s me@example.org' "
-        "--server MOLO1 --host laptop"
-    )
-    assert RegistrationRequest(TWIN, GATE, HOST).render() == GENKEY_COMMAND
+def test_no_ukey_prints_no_genkey_command_only_the_way_to_a_terminal():
+    text = RegistrationRequest(TWIN, GATE, HOST, email="it's me@example.org").render()
+    assert text == GENKEY_COMMAND
+    assert "genkey create" not in text and "--address" not in text and "me@example.org" not in text
 
 
 def test_registration_request_i1_is_the_frozen_text():
@@ -1177,7 +1173,8 @@ def test_a_private_twin_with_no_ukey_says_so_and_prints_ukey_create(home):
     text = out.getvalue()
     assert text.startswith(PRIVATE_TWIN)
     assert "ukey: none on this machine, so ukey create:" in text
-    assert text.splitlines()[-1].startswith("genkey create --universal --email EMAIL --server MOLO1")
+    assert "genkey create" not in text
+    assert text.splitlines()[-1] == "# Run htbs tw-connect synthcase again in a terminal: it makes your key for you."
     assert [c[0][0] for c in runner.calls] == ["genkey", "env"]
 
 

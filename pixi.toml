@@ -1,6 +1,6 @@
 [workspace]
 name = "HydrologicalTwinBetaSeries"
-version = "0.6.6"
+version = "0.7.0"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
@@ -16,7 +16,9 @@ platforms = ["linux-64"]
 #   dev      the back end's tool: asys (adminSys, private, over ssh), on branch HT-BETA.
 
 [tasks]
-test = "pytest"
+test = "pytest tests/unit"
+test-integration = "pytest tests/integration -m 'integration and not live'"
+test-live = { cmd = "pytest tests/integration -m live", env = { HTBS_LIVE = "1" } }
 lint = "ruff check src tests"
 agentic = "python .agent/.local/.dev/scripts/agentic.py"
 htbs = "htbs"
@@ -26,6 +28,7 @@ cgitsync = "cgitsync"
 python = "3.11.*"
 pytest = ">=8,<9"
 ruff = ">=0.12,<1"
+git-crypt = ">=0.7"
 
 [pypi-dependencies]
 HydrologicalTwinBetaSeries = { path = ".", editable = true }

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""The fake GATE as ssh: ``ssh -o ConnectTimeout=15 ALIAS tw-connect NAME`` (TwConnect section 2.4)."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import _shim
+
+
+def say(text: str) -> None:
+    sys.stderr.write(text + "\n")
+
+
+def resolve(alias: str, config: Path) -> dict[str, list[str]] | None:
+    """What the real ssh says of ALIAS in the sandbox config, or None when it cannot say."""
+    done = subprocess.run(
+        [_shim.real("ssh"), "-F", str(config), "-G", alias],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        return None
+    info: dict[str, list[str]] = {}
+    for line in done.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        info.setdefault(key, []).append(value)
+    return info
+
+
+def main(argv: list[str]) -> int:
+    _shim.record("ssh", argv)
+    if len(argv) != 5 or argv[:2] != ["-o", "ConnectTimeout=15"] or argv[3] != "tw-connect":
+        say(f"ssh shim: expected '-o ConnectTimeout=15 ALIAS tw-connect NAME', got {argv!r}")
+        return 98
+    alias = argv[2]
+    home = Path(os.environ["HOME"])
+    info = resolve(alias, home / ".ssh" / "config")
+    if info is None or info.get("hostname", [alias])[0].lower() == alias.lower():
+        say(f"ssh: Could not resolve hostname {alias}: Name or service not known")
+        return 255
+    gate = _shim.load("gate.json", {"mode": "default", "keys": []})
+    if gate.get("mode") == "unreachable":
+        say(f"ssh: connect to host {alias} port 22: Connection timed out")
+        return 255
+    if gate.get("mode") == "refuse":
+        say(gate.get("text", ""))
+        return 1
+    for identity in info.get("identityfile", []):
+        path = Path(identity.strip('"'))
+        # only the sandbox's own keys: the default identities name the real account's home
+        if home not in path.parents:
+            continue
+        public = Path(str(path) + ".pub")
+        if not public.is_file():
+            continue
+        fields = public.read_text(encoding="utf-8").split()
+        if len(fields) >= 2 and f"{fields[0]} {fields[1]}" in gate.get("keys", []):
+            if gate.get("i2"):
+                sys.stdout.write(gate["i2"])
+                return 0
+            say("asys: no answer is set")
+            return 1
+    login = os.environ.get("USER", "user")  # never the real account that ssh would name
+    say(f"{login}@{alias}: Permission denied (publickey).")
+    return 255
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.6.6
+# HydrologicalTwinBetaSeries v0.7.0
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 
@@ -83,7 +83,7 @@ You get one of four answers:
   for your machine, htbs asks no GATE and clones the twin's public
   repository, `gitlab:htas1/ht-NAME`, over https into `$HOME/.cgs/ht-NAME`.
 - **Registration needed (exit 3).** With a UniversalKey that holds no key,
-  htbs prints the genkey command that makes one. With a key the GATE does not know yet, it
+  htbs asks you to run it again in a terminal, where it makes your key. With a key the GATE does not know yet, it
   prints a registration request: send it, as it is, to ORX, the operator
   of the GATE, then run the same command again.
 - **Refused (exit 5).** The GATE refused, did not answer in time, or sent
@@ -106,13 +106,15 @@ reference.
 ## Development
 
 ```bash
-pixi run test
+pixi run test               # the unit tests, tests/unit
+pixi run test-integration  # the real htbs in a sandbox, no network
 pixi run lint
 pixi run -e dev test
 ```
 
-The last line runs the same suite in the `dev` environment, which adds
-`asys`, the tool of the GATE; `htbs` never runs it.
+`pixi run -e dev test` runs the unit tests in the `dev` environment, which adds
+`asys`, the tool of the GATE; `htbs` never runs it. `pixi run test-live` is
+the owner's: it needs `HTBS_LIVE=1` and reaches gitlab.com.
 
 The version follows [SemVer](https://semver.org), and `pixi.toml` is the
 reference.

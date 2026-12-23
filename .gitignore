@@ -25,6 +25,10 @@ ComplexGitSync
 .agent/.local/.dev
 .agent/.local/.localSpec
 
+# The FAKE keys and registry of the integration tests (made by tests/integration/make_fakes.py)
+tests/integration/.fakes/
+tests/integration/.fakes.tmp-*
+
 # Editors and OS
 .vscode/
 .DS_Store
