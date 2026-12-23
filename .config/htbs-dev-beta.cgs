@@ -1,56 +1,26 @@
-# The development workspace of HydrologicalTwinBetaSeries (HTBS) on HT-BETA: the product tree of
-# htbs.cgs plus the agentic layout of HydrologicalTwinAlphaSeries's .config/htas-dev-beta.cgs.
-# Not a level file: cgitsync reads <project>-<xxx>.cgs as branch xxx only for a three-character
-# xxx, and "beta" has four (tree/named_cgs.py).
-#
-# Install, from this repository's root, with cgitsync >= 9.6.0 (pixi.lock pins it):
-#     pixi install -e dev
-#     pixi run -e dev cgitsync bootstrap .config/htbs-dev-beta.cgs HydrologicalTwinBetaSeries
-#     cgitsync self-history adopt                # once per twin: empty .self-history on the memory's branch
-# Every private/local branch below exists on its remote (2026-12-09), so the bootstrap clones
-# each mount on it directly: no `branch create`, `checkout` or `push` is needed.
-#
-# Private/local (private, writable): the branch is never typed. cgitsync derives it from the
-# tree (git_branch.private_local_branch), so HTBS's tickets never meet HTAS's or CaWaQS's:
-#   .agent/.local      .dev, .localSpec, .claude   HydrologicalTwinBetaSeries_HT-BETA
-#   .omniscience       the ledger                  HydrologicalTwinBetaSeries_HT-BETA
-#   .cgitsync/.memory  the memory                  ComplexGitSync_HydrologicalTwinBetaSeries_HT-BETA
-#                      (a bootstrap is a twin, so its memory is filed under ComplexGitSync)
-# fallback_branch is only the seed a new HTBS branch starts from, when its own does not exist yet:
-#   .dev, .localSpec, .claude  HydrologicalTwinBetaSeries_HT-BETA, HTBS's own agentic content.
-#                              Never another project's branch: a seed brings its tickets and its
-#                              history with it. The first one (ComplexGitSync_HT-BETA, D8) did, and
-#                              HTBS's branches were rebuilt without history on 2026-12-09.
-#   .omniscience, .memory      main
-# .self-history is not declared: `self-history adopt` gives the twin a fresh history.
-#
-# Private/distant (private, read-only): never moved, never written.
-#   cawaqs             as in htbs.cgs: tag cawaqs-4.4.3
-#   (HTAS and ComplexGitSync are pixi packages, pinned in pixi.toml, not mounts.)
-#   .agent/.distant    .ticketing, DevSpec, DocSpec, on main
-# No mount here nests another project's development .cgs: each repository is held once, on one
-# branch (IntegrityMount), so HTAS's and CaWaQS's agentic mounts stay in their own spaces.
-
 # Minimum tool versions: `cgitsync env check` fails, and install warns, below them.
 environment = { tools = { python = "3.11", git = "2.30", pixi = "0.65" } }
 
 project = { name = "HydrologicalTwinBetaSeries", default_branch = "HT-BETA" }
 
 repos = [
-    # the product — the same tree as htbs.cgs
+    # project public the same tree as htbs.cgs
     { repository = "github:flipoyo/HydrologicalTwinBetaSeries", fallback_branch = "main" },
-    { repository = "gitlab:cawaqs/cawaqs", relative_path = "cawaqs", tag = "cawaqs-4.4.3", private = true, nested_config = ".config/cawaqs.cgs" },
 
-    { repository = "github:flipoyo/omniscience", relative_path = ".omniscience", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
-    { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
-
-    # .distant — shared, read-only, the same for every conforming project
+    # pipeline private-distant
+    # .distant — OPX env for the pipeline htas (mount pixi run htas for usrx and htas-dev for devx), read-only, the same for every conforming project. 
     { repository = "github:flipoyo/.ticketing", relative_path = ".agent/.distant/ticket", default_branch = "main", fallback_branch = "main", private = true },
     { repository = "github:flipoyo/DevSpec", relative_path = ".agent/.distant/dev-sync", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
     { repository = "github:flipoyo/DocSpec", relative_path = ".agent/.distant/documentation", default_branch = "main", fallback_branch = "main", nested_config = "disabled", private = true },
 
+
+    # devx private-local
     # .local — this project's own, writable, seeded from HTBS's own HT-BETA agentic branch
     { repository = "github:flipoyo/.dev", relative_path = ".agent/.local/.dev", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
     { repository = "github:flipoyo/.localSpec", relative_path = ".agent/.local/.localSpec", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
     { repository = "github:flipoyo/.claude", relative_path = ".agent/.local/.claude", fallback_branch = "HydrologicalTwinBetaSeries_HT-BETA", private = true, writable = true },
+
+    # memory private-local. omniscience usrx access, memory devx access    
+    { repository = "github:flipoyo/omniscience", relative_path = ".omniscience", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
+    { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
 ]
