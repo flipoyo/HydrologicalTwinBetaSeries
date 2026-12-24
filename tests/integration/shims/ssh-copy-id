@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""A tripwire: ssh-copy-id must never run without a terminal."""
+"""A tripwire: htbs never runs ssh-copy-id, a GATE takes no password."""
 
 import sys
 
 import _shim
 
 _shim.record("ssh-copy-id", sys.argv[1:])
-sys.stderr.write("ssh-copy-id must not run without a terminal\n")
+sys.stderr.write("ssh-copy-id must never run\n")
 raise SystemExit(99)

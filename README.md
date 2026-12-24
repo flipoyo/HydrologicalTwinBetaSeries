@@ -1,4 +1,4 @@
-# HydrologicalTwinBetaSeries v0.7.0
+# HydrologicalTwinBetaSeries v0.7.1
 
 ## HydrologicalTwin's Beta series: a twin that recomputes its own data
 

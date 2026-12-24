@@ -1,8 +1,8 @@
 """TwConnect: ``htbs tw-connect NAME``, a person X asks a GATE for the twin NAME and keeps its answer.
 
 htbs is the local client. It runs genkey and ssh, each through its :data:`~.whois.Runner` and never
-through a shell, and git clone and ``cgitsync bootstrap`` (once served): never asys. asys, the forced command of as-usrx
-on the GATE, consumes NAME and serves TWX; it answers I2, one TOML document on the stdout of
+through a shell, and git clone and ``cgitsync bootstrap`` (once served): never asys. asys, on the
+GATE, consumes NAME and serves TWX; it answers I2, one TOML document on the stdout of
 ``ssh -o ConnectTimeout=15 ALIAS tw-connect NAME``, which carries the twin's STATE
 (``PREFIX-NAME-i.gts``, the GitTree State of the twin, identified by its Merkle root).
 
@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, Literal, TextIO
 
-from .interactive import Prompter, create_ukey, identity_public, lower_host_block
+from .interactive import Prompter, create_ukey, lower_host_block
 from .local import LOCAL_PATTERN, CgsParts, LocalSpace, LocalSpaceError
 from .names import NAME_PATTERN, PipelineRecord, TwinName, TwinNameError, TwinState
 from .whois import Runner, Whois, WhoisError, redact, run
@@ -47,7 +47,6 @@ __all__ = [
     "Answer",
     "AnswerError",
     "CONNECT_TIMEOUT",
-    "COPY_ID_TIMEOUT",
     "EXIT_GATE",
     "EXIT_REGISTER",
     "EXIT_SERVED",
@@ -146,9 +145,6 @@ ROLES: Final = ("usrx", "devx")
 
 ROLE_TASK: Final = {"usrx": "htas", "devx": "htas-dev"}
 """The one task the ``pixi.toml`` of a role holds: ``htas`` for a USRX, ``htas-dev`` for a DEVX."""
-
-COPY_ID_TIMEOUT: Final = 300.0
-"""Seconds ``ssh-copy-id`` may take: X types the password of the GATE account."""
 
 CLONE_TIMEOUT: Final = 600.0
 """Seconds ``git clone`` of the public twin may take."""
@@ -560,7 +556,6 @@ class TwConnect:
     prompter: Prompter | None = None
     ukey_maker: Callable[..., int] = create_ukey
     login: str | None = None
-    identity: Callable[[str], Path | None] = identity_public
     lower_host: Callable[[str], bool] = lower_host_block
 
     def run(self) -> int:
@@ -599,7 +594,6 @@ class TwConnect:
         except (LocalSpaceError, ValueError) as exc:
             return self._stop(EXIT_USAGE, str(exc))
 
-        copied = False
         # 5. KYC, no password: no UniversalKey, or no GATE known, and the twin is transferred
         try:
             kyc = Whois.kyc(self.runner)
@@ -621,7 +615,6 @@ class TwConnect:
             kyc, gate, email = made
             if not kyc.has_ukey:
                 return self._stop(EXIT_REGISTER, "private twin, still no UniversalKey")
-            copied = self._copy_id(gate)  # the new key goes to the GATE: its address is known now
         if gate is None and (kyc.has_crypt or self.prompter is not None):
             gate = record.gate_alias
             _log.info("GATE: the default of the pipeline record, %s (adminSys-secrets key found)", record.gate)
@@ -649,16 +642,6 @@ class TwConnect:
             answer = GateSession(gate, self.runner).tw_connect(twin)
         except AnswerError as exc:
             return self._stop(EXIT_GATE, f"bad answer: {exc}")
-        if (
-            isinstance(answer, Refused)
-            and answer.reason == "unknown-key"
-            and not copied
-            and self._copy_id(gate)
-        ):  # a ukey the GATE refuses: put its key there, once, then ask again
-            try:
-                answer = GateSession(gate, self.runner).tw_connect(twin)
-            except AnswerError as exc:
-                return self._stop(EXIT_GATE, f"bad answer: {exc}")
         if isinstance(answer, Refused):
             if answer.reason == "unknown-key":
                 request = RegistrationRequest(twin, gate, host, email, whois.public_keys, self._login())
@@ -914,28 +897,6 @@ class TwConnect:
             _log.error("cgitsync bootstrap made no %s-* folder in %s", answer.tw, base)
             return None
         return made[-1]
-
-    def _copy_id(self, gate: str) -> bool:
-        """Interactive only: ``ssh-copy-id -o PubkeyAuthentication=no -i KEY.pub GATE``, X typing the
-        password of the GATE account on the terminal. KEY is the identity of the ``Host`` ``gate``.
-        True when the key was copied; False when there is no terminal, no key, or ssh-copy-id failed."""
-        if self.prompter is None:
-            return False
-        public = self.identity(gate)
-        if public is None:
-            _log.warning("no public key found for the Host %s in ~/.ssh/config: nothing to copy", gate)
-            return False
-        argv = ["ssh-copy-id", "-o", "PubkeyAuthentication=no", "-i", str(public), gate]
-        try:
-            done = self.runner(argv, COPY_ID_TIMEOUT)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            _log.error("ssh-copy-id: %s: %s", type(exc).__name__, exc)
-            return False
-        if done.returncode != 0:
-            _log.error("ssh-copy-id failed, exit %d: %s", done.returncode, redact((done.stderr or "").strip()))
-            return False
-        _log.info("ssh-copy-id: %s copied to %s", public.name, gate)
-        return True
 
     def _login(self) -> str | None:
         """X's login on the GATE, proposed to ORX: ``login``, else the name of X's user on this

@@ -2,7 +2,7 @@
 
 The real htbs, genkey, git-crypt and ComplexGitSync's ``GtsDocument`` run in a sandbox (a random
 user with its own ``HOME``); the GATE, the remote of the twin and ``cgitsync bootstrap`` are the
-shims of the harness, and ``ssh-copy-id`` is a tripwire. Cases C1 to C15 of the ticket
+shims of the harness, and ``ssh-copy-id``, which htbs never runs, is a tripwire. Cases C1 to C15 of the ticket
 ``TwConnectIntegration`` section 3 (C16, the teardown, is ``test_sandbox.py``). Nothing here
 reaches the network, MOLO1 or gitlab.com.
 """

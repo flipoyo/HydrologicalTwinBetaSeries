@@ -101,30 +101,14 @@ public: no key is needed.
 
 ### 3b. The GATE does not know your key yet (exit 3)
 
-On a terminal, htbs first puts your key on the GATE itself. It runs
-`ssh-copy-id`, for the key of the `Host MOLO1` block of your `~/.ssh/config`:
+A GATE takes no password, so your first key reaches it through ORX. htbs
+prints a registration request, one block that holds only your public key lines
+and your proposed login: no secret, no e-mail.
 
-```text
-ssh-copy-id -o PubkeyAuthentication=no -i ~/.ssh/id_ed25519_MOLO1_laptop.pub MOLO1
-```
+Your login on the GATE is not your e-mail. htbs proposes the name of your user
+on this machine, and ORX registers that login.
 
-You type the password of your account on the GATE, once. This happens
-at two moments, and you type no command either time:
-
-- right after htbs made your key (step 3a, a private twin), before it asks
-  the GATE;
-- when the GATE refuses a key your ukey already holds.
-
-Then htbs asks the GATE again, once. If it answers, you are served: go to 3c.
-
-Your login on the GATE is not your e-mail. htbs proposes the name of your user on
-this machine as the `User` of the `Host` block, and ORX registers that login.
-
-If the copy fails (no account or no password on the GATE, a wrong
-password), or the GATE still refuses, htbs prints a registration request,
-one block that holds only your public key lines and your proposed login: no
-secret, no e-mail. Without a terminal, htbs never runs `ssh-copy-id` and
-prints the request directly. To keep it in a file:
+To keep the block in a file:
 
 ```bash
 pixi run htbs tw-connect synthcase > request-synthcase.toml
@@ -137,7 +121,7 @@ If the repository is already on the GATE, you are simply put on it.
 
 ### 3c. Served: your Operating Space (exit 0)
 
-Once your key is on the GATE (3b), or ORX says you are registered, run step 2 again. htbs asks the GATE and
+Once ORX says you are registered, run step 2 again. htbs asks the GATE and
 checks the answer, above all the twin's STATE, `ht-synthcase-1.gts`: the
 GitTree State of the twin in its state 1, identified by its Merkle root.
 It refuses a STATE whose Merkle root is not the one the GATE announced.
@@ -197,8 +181,8 @@ Read the lines starting with `htbs:`: the last one says why htbs stopped.
 | Exit | Means | What to do |
 |---|---|---|
 | 2 | a problem on your machine | Check NAME (lower-case letters and digits). If htbs names several `$HOME/.cgs/htbs-<TS>` folders, keep one. If the clone or `cgitsync bootstrap` failed, htbs prints the command to run by hand. If it names genkey, run `pixi install` again |
-| 3 | registration needed | Step 3b: the copy of your key failed or the GATE still refuses it; send ORX the request |
-| 4 | the public twin | Step 3a. To be served, answer `Y` to the key |
+| 3 | registration needed | Step 3b: the GATE does not know your key; send ORX the request |
+| 4 | the public twin | Step 3a: nothing to do, you have the public twin |
 | 5 | the GATE did not serve | If htbs says your `~/.ssh/config` names the GATE `molo1`, write that block `Host MOLO1`: GATE names are in capitals. Otherwise check that `MOLO1` is reachable. A refused or bad answer is the GATE's: send ORX the `htbs:` lines |
 
 The full list of cases is in the reference,

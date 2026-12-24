@@ -113,7 +113,8 @@ the help; `htbs` alone prints the help and exits 2.
    line that sends you to a terminal (§6) and exits 3.
 7. **Ask the GATE.** Run `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME`
    and wait at most 300 seconds. A key the GATE does not know prints the
-   request I1 (§6) and exits 3.
+   request I1 (§6) and exits 3. htbs sends the words `tw-connect NAME` to
+   your own login on the GATE, and nothing else.
 8. **Check the answer** I2 (§7), then the Merkle root of its STATE (§8).
    Any failure exits 5 and writes nothing of the answer.
 9. **Write the answer**, all or nothing, and print the summary (§8). Besides
@@ -223,13 +224,9 @@ user on this machine, made to fit, as the `User` of the `Host` block
 registers that login. Your e-mail only names your UniversalKey and comments
 your key.
 
-**The key goes to the GATE with `ssh-copy-id`** (on a terminal only): right after
-htbs made your key, and when the GATE refuses a key your ukey already holds,
-htbs runs `ssh-copy-id -o PubkeyAuthentication=no -i KEY.pub MOLO1`, where
-`KEY.pub` is the identity of the `Host MOLO1` block. You type the password of your
-account on the GATE; then htbs asks the GATE again, once. If the copy fails, or
-the GATE still refuses, htbs prints the request I1 (exit 3). With no terminal
-nothing is copied.
+**Your first key reaches the GATE through ORX only.** An administered GATE
+takes no password, so htbs never copies a key: a GATE that refuses your key
+gets the request I1 printed at once (exit 3), on a terminal or not.
 
 **GATE names are in capitals, in your `~/.ssh/config` too.** ssh matches a
 `Host` pattern with the case it is written in: `ssh MOLO1` uses a `Host MOLO1`

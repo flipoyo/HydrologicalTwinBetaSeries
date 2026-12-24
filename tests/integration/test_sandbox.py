@@ -309,7 +309,7 @@ def test_the_shims_come_first_and_record_their_calls(usr_noukey):
         assert found == str(sb.root / "bin" / name)
         assert (sb.root / "bin" / name).read_text().startswith(f"#!{os.sys.executable}\n")
     done = sh(sb, "ssh-copy-id", "-i", "k", "MOLO1")
-    assert done.returncode == 99 and "must not run without a terminal" in done.stderr
+    assert done.returncode == 99 and "must never run" in done.stderr
     assert [c.prog for c in sb.calls()] == ["ssh-copy-id"]
     assert sb.calls("git") == [] and sb.calls("ssh-copy-id")[0].argv == ("-i", "k", "MOLO1")
 

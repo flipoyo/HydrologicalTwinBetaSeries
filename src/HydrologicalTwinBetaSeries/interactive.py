@@ -13,14 +13,13 @@ This module imports no other HTBS module.
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, TextIO
 
-__all__ = ["Prompter", "create_ukey", "identity_public", "is_interactive", "lower_host_block"]
+__all__ = ["Prompter", "create_ukey", "is_interactive", "lower_host_block"]
 
 _log = logging.getLogger(__name__)
 
@@ -66,27 +65,6 @@ class Prompter:
             if answer in _NO:
                 return False
             self._say("Please answer y or n.\n")
-
-
-def identity_public(gate: str, ssh_dir: Path | str | None = None) -> Path | None:
-    """The public key file ``.pub`` of the ``IdentityFile`` that ``~/.ssh/config`` gives the ``Host``
-    ``gate`` (the block genkey wrote), when it exists; else ``None``. Read through sshKeyGen's
-    ``KeyGen.host_identity_files``, imported here: no key is opened, only the ``.pub`` path is built."""
-    try:
-        from sshKeyGen.keygen import KeyGen
-    except ImportError:
-        return None
-    base = Path(ssh_dir) if ssh_dir is not None else Path.home() / ".ssh"
-    try:
-        files = KeyGen.host_identity_files(base / "config", gate)
-    except Exception as exc:  # the config may be missing or odd; no key is no error
-        _log.info("ssh config not read: %s", type(exc).__name__)
-        return None
-    for name in files:
-        public = Path(os.path.expanduser(name + ".pub"))
-        if public.is_file():
-            return public
-    return None
 
 
 def lower_host_block(gate: str, ssh_dir: Path | str | None = None) -> bool:
